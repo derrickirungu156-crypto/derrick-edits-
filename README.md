@@ -1,0 +1,44 @@
+# Derrick's Edits
+
+A browser-based video review and clipping studio. All manual editing and video exports stay on this device.
+
+The desktop editor uses a fixed-height studio layout with a tool rail, contextual drawer, large preview canvas, and docked multitrack timeline. On narrow screens the panels stack vertically. Use Undo/Redo for recent cuts, markers, notes, manual annotations, and caption changes; zoom and snap controls help navigate the timeline. Space toggles playback, S splits at the playhead, M adds a marker, Ctrl+E opens Export, and the arrow keys step frames. Select a visible caption or track point to open its floating canvas controls. Ripple deletion is supported; turning Ripple off disables Delete because preserving empty timeline gaps is not supported. The Audio drawer can mix a local music file into preview and export, and the Color drawer applies brightness, contrast, and saturation to preview and rendered frames.
+
+Import browser-supported long-form videos without an app-imposed duration cap. Use **Attach clips** to append more videos as hard cuts, then reorder or remove each source clip in the list. The timeline can still split and remove individual pieces; the remaining footage ripples together. Each source clip's audio is mixed locally and retained in joined exports. Captions and on-screen text can be manually timed on their source clip, with selectable small, medium, or large size and automatic, top, center, or bottom placement. They remain on-device and are burned into exports. Export ranges follow the edited sequence.
+
+The fullscreen control expands the editing workspace, keeping the media/tools panels and timeline available alongside the preview.
+
+Choose **Export** in the header to open the export settings. Its summary estimates output size and shows the selected duration, resolution, format, and In/Out range; **Preview selected edit** plays the chosen range in the dialog, including joined cuts and timed text, while **Review in workspace** preserves the full-size review preview. MP4 (H.264/AAC) is selected by default and uses browser WebCodecs; browsers without compatible H.264/AAC encoders use the local FFmpeg WASM fallback. The fallback downloads its encoder assets from the app host the first time, then the service worker caches them for offline use. **WebM · Fast** remains available. A cancellable progress indicator is shown while rendering. When rendering finishes, use **Save rendered clip** if the browser does not start the download automatically. Output can use the source aspect ratio or a 16:9, 9:16, 1:1, 4:3, or 21:9 frame, at source resolution or 720p, 1080p, 1440p, and 2160p. The aspect-ratio switcher below the preview mirrors the export frame; for 9:16, toggle the social safe-zone guide to see right-side app controls and the bottom caption area. With **Fill**, drag horizontally inside the crop frame to re-center the image; that crop position is used in the rendered export. **Fit** preserves the entire image with letterboxing/pillarboxing. The export includes annotations, timed text, color adjustments, source audio, and any selected local music track. Long or high-resolution renders can require substantial browser memory. Timeline ruler labels and total duration are shown in seconds.
+
+Use **Long-form** to select a 16:9 widescreen export, or **Short-form** for vertical 9:16. Short-form exports are limited to 60 seconds of the remaining edited timeline; the app warns and disables download when the selected range exceeds that limit.
+
+Optional clip suggestions support Google Gemini, OpenAI, Anthropic Claude, and OpenAI-compatible Chat Completions API endpoints. AI suggestions currently analyze one source clip at a time; remove other clips before running analysis. Load models using a provider-specific API key; for compatible providers, enter the API base URL. If a provider cannot list models, enter its model ID manually. Gemini receives the selected source video after confirmation. Other providers receive up to 32 JPEG frames sampled locally from that source clip, plus the prompt, only after confirmation; audio and the full video file are not sent by the app. The browser sends the key and request directly to that provider or endpoint; browser/CORS support and model vision capabilities vary. Keys remain in memory unless you choose to save them in this browser's local storage.
+
+The Long-form/Short-form workflow is adapted from [VAR Studio](https://github.com/derrickirungu156-crypto/var-studios), while preserving Project 1's existing editor features.
+
+## Run locally
+
+From PowerShell in this folder, install and build the local encoder assets before serving or deploying:
+
+```powershell
+npm install
+npm run build:encoders
+.\serve.ps1
+```
+
+Open [http://127.0.0.1:4173/](http://127.0.0.1:4173/). Serving over localhost enables the offline app shell and browser APIs that are restricted on `file://` pages.
+
+## Files
+
+- `index.html` — app shell and accessible editor layout
+- `styles.css` — responsive editor styles
+- `app.js` — local playback, split/ripple editing, captions, annotations, export, and optional multi-provider AI integration
+- `vendor/` — generated local MP4 muxer and lazy-loaded FFmpeg WASM fallback assets
+- `scripts/` — script that copies/builds the pinned local encoder assets
+- `service-worker.js` — caches the app shell and encoder assets after they are first requested; imported videos and AI requests are not cached
+- `manifest.webmanifest` and `favicon.svg` — install metadata and app icon
+- `serve.ps1` — small local static server
+
+Encoder dependencies are pinned in `package.json`; generated runtime files are served locally and do not send video to a server. The FFmpeg WASM core is GPL-2.0-or-later; its license and source reference are recorded in `vendor/THIRD_PARTY_NOTICES.txt`. Preserve the notices and ensure source availability when distributing the fallback runtime. Manual video work stays in the browser. AI requests go directly from the browser to the selected provider only when you explicitly run and confirm analysis. The API key is stored in this browser's local storage only if you choose to save it.
+
+For production, run the two setup commands above and deploy the resulting static files to an HTTPS host. Bump `CACHE_NAME` in `service-worker.js` when publishing changes so installed clients receive a fresh app shell.

@@ -1,0 +1,1151 @@
+(() => {
+      "use strict";
+      const $ = (selector) => document.querySelector(selector);
+      const video = $("#video"), overlay = $("#overlay"), ctx = overlay.getContext("2d");
+      const layout = $(".layout");
+      const state = {url:null,file:null,downloadUrl:null,loaded:false,clips:[],activeClipId:null,mediaClipId:null,sourceLoadToken:0,switchingClip:false,audioContext:null,audioSource:null,audioSourceGain:null,audioDestination:null,musicUrl:null,musicFile:null,musicAudio:null,musicSource:null,musicGain:null,segments:[],markers:[],notes:[],tracks:[],measurements:[],texts:[],tool:"select",measureStart:null,selectedAnnotation:null,shorts:[],clipPreview:null,exportPreview:null,cropOffsetX:0,cropPointer:null,suppressOverlayClick:false,busy:false,exporting:false,cancelRequested:false,ffmpeg:null,frameRate:30,timelineZoom:1,snapEnabled:true,rippleEnabled:true,sourceVolume:1,musicVolume:.5,undoStack:[],redoStack:[]};
+      const formatTime = (seconds, millis) => {
+        if (!Number.isFinite(seconds)) return millis ? "00:00:00.000" : "00:00";
+        const totalMs = Math.max(0,Math.round(seconds*1000)), hours=Math.floor(totalMs/3600000), minutes=Math.floor((totalMs%3600000)/60000), secs=Math.floor((totalMs%60000)/1000), ms=totalMs%1000;
+        const base=`${String(hours).padStart(2,"0")}:${String(minutes).padStart(2,"0")}:${String(secs).padStart(2,"0")}`;
+        return millis ? `${base}.${String(ms).padStart(3,"0")}` : hours ? base : `${String(minutes).padStart(2,"0")}:${String(secs).padStart(2,"0")}`;
+      };
+      const formatTimelineSeconds = (seconds) => `${Number(seconds.toFixed(1))}s`;
+      const safeText = (value) => String(value).replace(/[&<>"']/g,(char)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
+      const exportAspectRatios = {"16:9":16/9,"9:16":9/16,"1:1":1,"4:3":4/3,"21:9":21/9};
+      const overlaySizeFactors = {small:.75,medium:1,large:1.35};
+      function getExportDimensions(){
+        const ratio=exportAspectRatios[$("#exportAspect").value]||video.videoWidth/video.videoHeight,quality=$("#exportQuality").value;
+        if(quality==="source"&&$("#exportAspect").value==="source")return{width:video.videoWidth,height:video.videoHeight};
+        const shortEdge=quality==="source"?Math.min(video.videoWidth,video.videoHeight):Number(quality);
+        const width=ratio>=1?shortEdge*ratio:shortEdge,height=ratio>=1?shortEdge:shortEdge/ratio;
+        return{width:Math.max(2,Math.round(width/2)*2),height:Math.max(2,Math.round(height/2)*2)};
+      }
+      function getSelectedAspectRatio(sourceWidth=video.videoWidth,sourceHeight=video.videoHeight){return exportAspectRatios[$("#exportAspect").value]||(sourceWidth&&sourceHeight?sourceWidth/sourceHeight:16/9);}
+      function formatFileSize(bytes){return bytes>=1e9?`${(bytes/1e9).toFixed(2)} GB`:`${(bytes/1e6).toFixed(1)} MB`;}
+      function updateExportSummary(){
+        const hasVideo=Boolean(state.loaded&&video.videoWidth&&video.videoHeight),duration=getSelectedRenderDuration(),start=Number($("#inPoint").value),end=Number($("#outPoint").value),validRange=Number.isFinite(start)&&Number.isFinite(end)&&start>=0&&end>start;
+        $("#exportDuration").textContent=hasVideo&&duration>0?formatTimelineSeconds(duration):"—";
+        $("#exportSummaryRange").textContent=hasVideo&&validRange?`${formatTime(start,true)} – ${formatTime(end,true)}`:"—";
+        $("#exportSummaryFormat").textContent=$("#exportFormat").value.toUpperCase();
+        if(!hasVideo||duration<=0){$("#exportEstimate").textContent="—";$("#exportResolution").textContent="—";return;}
+        const size=getExportDimensions(),quality=$("#exportQuality").value==="source"?"Source":`${$("#exportQuality").value}p`,bitrate=getVideoBitrate(size)+160000;
+        $("#exportEstimate").textContent=formatFileSize(duration*bitrate/8);
+        $("#exportResolution").textContent=`${size.width} × ${size.height} · ${quality}`;
+      }
+      function updateExportDimensions(){
+        const aspect=$("#exportAspect").value,quality=$("#exportQuality").selectedOptions[0].textContent,framing=$("#exportFit").value==="fill"?"center crop":"full frame fit";
+        if(!video.videoWidth||!video.videoHeight){
+          const frame=aspect==="source"?"original aspect":aspect,resolution=$("#exportQuality").value==="source"?"source resolution":quality;
+          $("#exportDimensions").textContent=`Selected ${frame} · ${resolution} · ${framing}; load a video to calculate output size`;
+          $("#projectResolution").textContent=`${frame==="original aspect"?"Source":frame} · ${$("#exportQuality").value==="source"?"Source":`${$("#exportQuality").value}p`}`;
+          updateFramingControls();updateExportSummary();
+          return;
+        }
+        const size=getExportDimensions();
+        $("#exportDimensions").textContent=`${size.width} × ${size.height} px · ${quality} · ${framing}`;
+        const ratio=size.width/size.height,ratios=Object.keys(exportAspectRatios),nearest=ratios.find((item)=>Math.abs(exportAspectRatios[item]-ratio)<.015);
+        $("#projectResolution").textContent=`${nearest||`${ratio.toFixed(2)}:1`} · ${$("#exportQuality").value==="source"?"Source":`${$("#exportQuality").value}p`}`;
+        updateFramingControls();updateExportSummary();
+      }
+      function updateExportFormatLabels(){
+        const format=$("#exportFormat").value,extension=format==="mp4"?"MP4":"WebM";
+        $("#renderClip").textContent=`Download selected clip · ${extension}`;
+        $("#topExport").textContent="Export";
+        $("#saveRenderedClip").textContent=`Save rendered clip · ${extension}`;
+      }
+      function updateRenderProgress(fraction,message){
+        $("#renderProgressBar").value=Math.max(0,Math.min(1,fraction));
+        $("#renderProgressLabel").textContent=message;
+        $("#renderProgress").hidden=false;
+      }
+      function getVideoBitrate(size){return Math.max(1500000,Math.min(50000000,Math.round(size.width*size.height*.12*Math.min(60,state.frameRate))));}
+      function sequenceDuration(){return state.segments.reduce((total,segment)=>total+segment.end-segment.start,0);}
+      function getClipById(clipId){return state.clips.find((clip)=>clip.id===clipId);}
+      function getActiveClip(){return getClipById(state.activeClipId);}
+      function getSelectedRenderDuration(){
+        const start=Number($("#inPoint").value),end=Number($("#outPoint").value);
+        if(!state.segments.length||!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<=start)return 0;
+        return getClipRanges(start,end).reduce((total,range)=>total+range.end-range.start,0);
+      }
+      function updateShortFormatStatus(){
+        const hasVideo=Boolean(state.loaded&&state.clips.length&&video.videoWidth&&video.videoHeight),shortForm=$("#exportAspect").value==="9:16",duration=getSelectedRenderDuration(),tooLong=hasVideo&&shortForm&&duration>60.001;
+        $("#longFormMode").classList.toggle("active",$("#exportAspect").value==="16:9");
+        $("#shortFormMode").classList.toggle("active",shortForm);
+        $("#longFormMode").setAttribute("aria-pressed",String($("#exportAspect").value==="16:9"));
+        $("#shortFormMode").setAttribute("aria-pressed",String(shortForm));
+        const notice=$("#formatNotice");
+        notice.classList.toggle("warning",tooLong);
+        notice.textContent=tooLong
+          ?`Short-form videos are limited to 60 seconds. Selected edit: ${formatTimelineSeconds(duration)}. Shorten the range or switch to Long-form.`
+          :shortForm
+            ?`Short-form vertical video selected${hasVideo?` · selected edit ${formatTimelineSeconds(duration)} · max 60s`:" · max 60s"}.`
+            :$("#exportAspect").value==="16:9"
+              ?`Long-form widescreen selected${hasVideo?` · selected edit ${formatTimelineSeconds(duration)}`:""}.`
+              :"Choose a format or keep a custom export frame.";
+        $("#renderClip").disabled=!hasVideo||state.busy||tooLong;
+        $("#topExport").disabled=!hasVideo||state.busy;
+        $("#previewClip").disabled=!hasVideo||state.busy;
+        $("#previewWorkspace").disabled=!hasVideo||state.busy;
+        updateExportSummary();
+        return tooLong;
+      }
+      function sourceToSequenceTime(sourceTime,clipId=state.activeClipId){
+        let elapsed=0;
+        for(const segment of state.segments){if(segment.clipId===clipId){if(sourceTime>=segment.start&&sourceTime<segment.end)return elapsed+sourceTime-segment.start;if(sourceTime===segment.end)return elapsed+segment.end-segment.start;}elapsed+=segment.end-segment.start;}
+        return null;
+      }
+      function editSnapshot(){return{segments:state.segments.map((item)=>({...item})),markers:state.markers.map((item)=>({...item})),notes:state.notes.map((item)=>({...item})),tracks:state.tracks.map((item)=>({...item})),measurements:state.measurements.map((item)=>({...item})),texts:state.texts.map((item)=>({...item})),inPoint:$("#inPoint").value,outPoint:$("#outPoint").value};}
+      function updateHistoryButtons(){$("#undoAction").disabled=!state.undoStack.length||state.busy;$("#redoAction").disabled=!state.redoStack.length||state.busy;}
+      function saveEditHistory(){state.undoStack.push(editSnapshot());if(state.undoStack.length>50)state.undoStack.shift();state.redoStack=[];updateHistoryButtons();}
+      function restoreEditSnapshot(snapshot){Object.assign(state,{segments:snapshot.segments.map((item)=>({...item})),markers:snapshot.markers.map((item)=>({...item})),notes:snapshot.notes.map((item)=>({...item})),tracks:snapshot.tracks.map((item)=>({...item})),measurements:snapshot.measurements.map((item)=>({...item})),texts:snapshot.texts.map((item)=>({...item}))});$("#inPoint").value=snapshot.inPoint;$("#outPoint").value=snapshot.outPoint;adjustTimelineRange();renderTimeline();renderNotes();renderTracks();renderTexts();drawOverlay();updateHistoryButtons();}
+      function getSelectedAnnotation(){if(!state.selectedAnnotation)return null;return state.selectedAnnotation.type==="text"?state.texts.find((item)=>item.id===state.selectedAnnotation.id):state.tracks.find((item)=>item.id===state.selectedAnnotation.id);}
+      function positionCanvasToolbar(type,item){const placement=type==="text"?(item.position&&item.position!=="auto"?item.position:item.kind==="caption"?"bottom":"top"):null;$("#canvasMiniToolbar").classList.toggle("toolbar-bottom",type==="text"?placement==="top":item.y<.3);}
+      function selectCanvasItem(type,id){
+        const item=type==="text"?state.texts.find((entry)=>entry.id===id):state.tracks.find((entry)=>entry.id===id);
+        if(!item){state.selectedAnnotation=null;$("#canvasMiniToolbar").hidden=true;$("#canvasMiniToolbar").classList.remove("toolbar-bottom");renderTimeline();drawOverlay();return;}
+        state.selectedAnnotation={type,id};$("#canvasMiniToolbar").hidden=false;
+        const isText=type==="text";$("#miniToolbarLabel").textContent=isText?`Text · ${item.text.slice(0,24)}`:`Track point · ${formatTime(item.time,true)}`;
+        positionCanvasToolbar(type,item);
+        $("#miniTextControls").hidden=!isText;$("#miniTrackControls").hidden=isText;
+        if(isText){$("#miniTextSize").value=item.size;$("#miniTextPosition").value=item.position;}
+        else{$("#miniTrackX").value=String(Number(item.x.toFixed(2)));$("#miniTrackY").value=String(Number(item.y.toFixed(2)));}
+        renderTimeline();drawOverlay();
+      }
+      function selectCanvasItemAt(x,y){
+        const matches=state.tracks.filter((item)=>item.clipId===state.activeClipId&&Math.abs(item.time-video.currentTime)<=.5/state.frameRate).map((item)=>({item,distance:Math.hypot(item.x-x,item.y-y)})).filter((entry)=>entry.distance<.045).sort((a,b)=>a.distance-b.distance);
+        if(matches.length){selectCanvasItem("track",matches[0].item.id);return;}
+        const text=[...state.texts].reverse().find((item)=>{
+          if(item.clipId!==state.activeClipId||video.currentTime<item.start||video.currentTime>=item.end)return false;
+          const position=item.position&&item.position!=="auto"?item.position:item.kind==="caption"?"bottom":"top";
+          return x>=.08&&x<=.92&&(position==="top"?y<=.38:position==="center"?y>=.28&&y<=.72:y>=.62);
+        });
+        if(text){selectCanvasItem("text",text.id);return;}
+        selectCanvasItem(null,null);
+      }
+      function getColorFilter(){return`brightness(${$("#colorBrightness").value}%) contrast(${$("#colorContrast").value}%) saturate(${$("#colorSaturation").value}%)`;}
+      function applyColorAdjustments(){video.style.filter=getColorFilter();$("#colorBrightnessValue").value=`${$("#colorBrightness").value}%`;$("#colorContrastValue").value=`${$("#colorContrast").value}%`;$("#colorSaturationValue").value=`${$("#colorSaturation").value}%`;drawOverlay();}
+      function sourceToSequenceBoundary(sourceTime,clipId=state.activeClipId){
+        const exact=sourceToSequenceTime(sourceTime,clipId);if(exact!==null)return exact;
+        let elapsed=0;
+        for(const segment of state.segments){if(segment.clipId===clipId&&sourceTime<segment.start)return elapsed;elapsed+=segment.end-segment.start;}
+        return elapsed;
+      }
+      function sequenceToSourceTime(sequenceTime){
+        const total=sequenceDuration();if(!state.segments.length)return 0;
+        let remaining=Math.max(0,Math.min(total,sequenceTime));
+        for(const segment of state.segments){const length=segment.end-segment.start;if(remaining<length)return{clipId:segment.clipId,time:segment.start+remaining};remaining-=length;}
+        const last=state.segments[state.segments.length-1];return{clipId:last.clipId,time:last.end};
+      }
+      function getCurrentSequenceTime(){return sourceToSequenceBoundary(video.currentTime,state.activeClipId);}
+      function seekSequenceTime(sequenceTime){
+        const location=sequenceToSourceTime(sequenceTime);if(!location||typeof location!=="object")return;
+        activateClip(location.clipId,location.time).catch((error)=>toast(error.message));
+      }
+      function seekActiveVideo(time,token){
+        if(Math.abs(video.currentTime-time)<.02&&!video.seeking)return Promise.resolve();
+        return new Promise((resolve,reject)=>{
+          let timeout;const cleanup=()=>{clearTimeout(timeout);video.removeEventListener("seeked",onSeek);video.removeEventListener("error",onError);};
+          const finish=(error)=>{cleanup();error?reject(error):resolve();},onSeek=()=>finish(),onError=()=>finish(token!==undefined&&token!==state.sourceLoadToken?null:new Error("The browser could not seek to the selected clip."));
+          video.addEventListener("seeked",onSeek);video.addEventListener("error",onError);timeout=setTimeout(()=>finish(token!==undefined&&token!==state.sourceLoadToken?null:new Error("Timed out seeking within the selected clip.")),10000);
+          try{video.currentTime=time;}catch(error){finish(error);}
+        });
+      }
+      async function activateClip(clipId,time,shouldPlay){
+        const clip=getClipById(clipId);if(!clip)throw new Error("The selected timeline clip is no longer available.");
+        const token=++state.sourceLoadToken,sourceChanged=state.mediaClipId!==clip.id||video.readyState<1;state.activeClipId=clip.id;state.file=clip.file;state.url=clip.url;
+        state.switchingClip=true;
+        try{
+          if(sourceChanged){
+            video.pause();state.mediaClipId=clip.id;
+            await new Promise((resolve,reject)=>{
+              let timeout;const cleanup=()=>{clearTimeout(timeout);video.removeEventListener("loadedmetadata",onReady);video.removeEventListener("error",onError);};
+              const finish=(error)=>{cleanup();error?reject(error):resolve();},onReady=()=>finish(),onError=()=>finish(token!==state.sourceLoadToken?null:new Error(`The browser could not load ${clip.file.name}.`));
+              video.addEventListener("loadedmetadata",onReady);video.addEventListener("error",onError);timeout=setTimeout(()=>finish(token!==state.sourceLoadToken?null:new Error(`Timed out loading ${clip.file.name}.`)),15000);
+              video.src=clip.url;video.load();if(video.readyState>=1)finish();
+            });
+          }
+          if(token!==state.sourceLoadToken)return false;
+          await seekActiveVideo(time,token);if(token!==state.sourceLoadToken)return false;
+          state.file=clip.file;state.url=clip.url;if(sourceChanged)updateExportDimensions();
+          if(shouldPlay)await video.play();
+          return true;
+        }finally{if(token===state.sourceLoadToken){state.switchingClip=false;updateTime();}}
+      }
+      let toastTimer;
+      function toast(message){const element=$("#toast");element.textContent=message;element.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{element.hidden=true;},3200);}
+      function setStatus(element,message,kind){element.textContent=message;element.className=`status${kind?` ${kind}`:""}`;}
+      function setLoaded(loaded){
+        state.loaded=loaded;
+        ["stepBack","playPause","stepForward","playbackRate","frameRate","seek","addMarker","saveNote","setIn","setOut","compareButton","splitClip","deleteSegment"].forEach((id)=>{$(`#${id}`).disabled=!loaded;});
+        $("#deleteSegment").disabled=!loaded||state.busy||!state.rippleEnabled;
+        $("#attachClips").disabled=!loaded||state.busy;$("#chooseVideo").disabled=state.busy;$("#clearSession").disabled=state.busy;
+        $("#exportFormat").disabled=state.busy;
+        $("#addOverlayText").disabled=!loaded||!$("#overlayText").value.trim();
+        $("#sourceVolume").disabled=!loaded;$("#renderClip").disabled=!loaded||state.busy;$("#topExport").disabled=!loaded||state.busy;$("#emptyState").hidden=loaded;$("#fileName").textContent=state.file?state.file.name:"No video loaded";$("#projectFilename").textContent=state.file?state.file.name:"No video loaded";$("#stageTitle").textContent=state.file?state.file.name:"Review workspace";$("#chooseVideo").textContent=loaded?"Replace project":"Choose video";updateAIAvailability();updateHistoryButtons();
+        $("#previewWorkspace").disabled=!loaded||state.busy;updateShortFormatStatus();updateFramingControls();
+      }
+      function updateTime(){
+        if(state.clipPreview){
+          const currentRange=state.clipPreview.ranges[state.clipPreview.index];
+          if(!state.switchingClip&&currentRange&&(currentRange.clipId!==state.activeClipId||video.currentTime>=currentRange.end-.025||video.ended)){
+            const nextRange=state.clipPreview.ranges[state.clipPreview.index+1];
+            if(nextRange){state.clipPreview.index++;activateClip(nextRange.clipId,nextRange.start,true).catch((error)=>{stopClipPreview();setStatus($("#renderStatus"),error.message,"error");});return;}
+            stopClipPreview("Clip preview finished. Adjust the range or preview again.",true);return;
+          }
+        }
+        const segmentIndex=state.segments.findIndex((item)=>item.clipId===state.activeClipId&&video.currentTime>=item.start&&video.currentTime<item.end);
+        if(!state.exporting&&!state.switchingClip&&state.segments.length&&segmentIndex<0){
+          const nextInClip=state.segments.find((item)=>item.clipId===state.activeClipId&&item.start>video.currentTime);
+          if(nextInClip){video.currentTime=nextInClip.start;return;}
+          const activeSegments=state.segments.filter((item)=>item.clipId===state.activeClipId),last=activeSegments[activeSegments.length-1],lastIndex=state.segments.lastIndexOf(last);
+          if(last&&(video.currentTime>=last.end-.025||video.ended)){
+            const next=state.segments[lastIndex+1],wasPlaying=!video.paused||video.ended;video.pause();
+            if(next){activateClip(next.clipId,next.start,wasPlaying).catch((error)=>toast(error.message));return;}
+            if(video.currentTime>last.end)video.currentTime=last.end;
+          }
+        }else if(!state.exporting&&!state.switchingClip&&segmentIndex>=0&&(video.currentTime>=state.segments[segmentIndex].end-.025||video.ended)){
+          const next=state.segments[segmentIndex+1],wasPlaying=!video.paused||video.ended;video.pause();
+          if(next){activateClip(next.clipId,next.start,wasPlaying).catch((error)=>toast(error.message));return;}
+        }
+        $("#timeReadout").textContent=formatTime(getCurrentSequenceTime(),true);$("#projectFilename").textContent=state.file?state.file.name:"No video loaded";const sequenceTime=getCurrentSequenceTime();
+        if(sequenceTime!==null)$("#seek").value=String(sequenceTime);
+        updateTimelineCursor();drawOverlay();drawCurrentCompareFrame();
+      }
+      function drawOverlay(){
+        const rect=overlay.getBoundingClientRect(),videoRect=video.getBoundingClientRect(),content=getVideoContentRect(),dpr=window.devicePixelRatio||1,w=Math.max(1,Math.round(rect.width*dpr)),h=Math.max(1,Math.round(rect.height*dpr));
+        if(overlay.width!==w||overlay.height!==h){overlay.width=w;overlay.height=h;}ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,rect.width,rect.height);
+        if(!videoRect.width||!content.width)return;
+        drawOverlayItems(ctx,{left:content.left-rect.left,top:content.top-rect.top,width:content.width,height:content.height},1,{left:0,top:0,width:rect.width,height:rect.height},"fit",true);
+        drawFramingGuides(ctx,rect);
+      }
+      function drawOverlayItems(target,content,scale,frame,fitMode,showSelection=false,clipId=state.activeClipId,currentTime=video.currentTime,sourceWidth=video.videoWidth,sourceHeight=video.videoHeight){
+        const {left,top,width,height}=content;
+        const point=(x,y,label,color,selected)=>{const px=left+x*width,py=top+y*height;target.beginPath();target.arc(px,py,(selected?10:7)*scale,0,Math.PI*2);target.fillStyle=color;target.fill();target.strokeStyle=selected?"#3b82f6":"#0b0c0e";target.lineWidth=(selected?3:2)*scale;target.stroke();if(label){target.fillStyle="#fff";target.font=`${11*scale}px system-ui`;target.textAlign="left";target.textBaseline="alphabetic";target.fillText(label,px+10*scale,py-8*scale);}};
+        state.tracks.filter((p)=>p.clipId===clipId&&Math.abs(p.time-currentTime)<=.5/state.frameRate).forEach((p,i)=>point(p.x,p.y,`T${i+1}`,"#60a5fa",Boolean(showSelection&&state.selectedAnnotation&&state.selectedAnnotation.type==="track"&&state.selectedAnnotation.id===p.id)));
+        state.measurements.filter((m)=>m.clipId===clipId&&Math.abs(m.time-currentTime)<=.5/state.frameRate).forEach((m)=>{target.beginPath();target.moveTo(left+m.x1*width,top+m.y1*height);target.lineTo(left+m.x2*width,top+m.y2*height);target.strokeStyle="#c9f36a";target.lineWidth=2*scale;target.stroke();point(m.x1,m.y1,"","#c9f36a");point(m.x2,m.y2,`${Math.round(Math.hypot((m.x2-m.x1)*sourceWidth,(m.y2-m.y1)*sourceHeight))} px`,"#c9f36a");});
+        state.texts.filter((item)=>item.clipId===clipId&&currentTime>=item.start&&currentTime<item.end).forEach((item)=>{
+          const textHeight=fitMode==="fill"?frame.height:height,sizeFactor=overlaySizeFactors[item.size]||1,baseSize=Math.max(18*scale,Math.min(64*scale,textHeight*(item.kind==="caption" ? .045 : .065))),fontSize=baseSize*sizeFactor,maxWidth=Math.min(width*.86,frame.width*.86),centerX=frame.left+frame.width/2;
+          target.font=`700 ${fontSize}px system-ui`;target.textAlign="center";target.textBaseline="middle";
+          const lines=[];let line="";
+          item.text.split(/\s+/).forEach((word)=>{const candidate=line?`${line} ${word}`:word;if(line&&target.measureText(candidate).width>maxWidth){lines.push(line);line=word;}else line=candidate;});
+          if(line)lines.push(line);
+          const lineHeight=fontSize*1.24,boxWidth=Math.max(0,Math.min(frame.width-16*scale,Math.max(...lines.map((text)=>target.measureText(text).width))+fontSize)),boxHeight=lines.length*lineHeight+fontSize*.55;
+          const textTop=fitMode==="fill"?frame.top:top,textBottom=fitMode==="fill"?frame.top+frame.height:top+height,referenceHeight=fitMode==="fill"?frame.height:height;
+          const placement=item.position&&item.position!=="auto"?item.position:item.kind==="caption"?"bottom":"top",margin=referenceHeight*.055;
+          const boxX=centerX-boxWidth/2,boxY=placement==="top"?textTop+margin:placement==="center"?textTop+(textBottom-textTop-boxHeight)/2:textBottom-boxHeight-margin;
+          target.fillStyle="rgba(0,0,0,.72)";target.fillRect(boxX,boxY,boxWidth,boxHeight);
+          if(showSelection&&state.selectedAnnotation&&state.selectedAnnotation.type==="text"&&state.selectedAnnotation.id===item.id){target.strokeStyle="#3b82f6";target.lineWidth=2*scale;target.strokeRect(boxX,boxY,boxWidth,boxHeight);}
+          target.fillStyle="#fff";
+          lines.forEach((text,index)=>target.fillText(text,centerX,boxY+fontSize*.3+lineHeight*(index+.5),maxWidth));
+        });
+      }
+      function getVideoContentRect(){
+        const rect=video.getBoundingClientRect();if(!video.videoWidth||!video.videoHeight)return{left:rect.left,top:rect.top,width:0,height:0};
+        const scale=Math.min(rect.width/video.videoWidth,rect.height/video.videoHeight),width=video.videoWidth*scale,height=video.videoHeight*scale;
+        return{left:rect.left+(rect.width-width)/2,top:rect.top+(rect.height-height)/2,width,height};
+      }
+      function getHorizontalCropTravel(content=getVideoContentRect()){
+        if($("#exportFit").value!=="fill"||!video.videoWidth||!video.videoHeight)return 0;
+        const ratio=getSelectedAspectRatio(),sourceRatio=video.videoWidth/video.videoHeight;
+        return ratio<sourceRatio?Math.max(0,(content.width-content.height*ratio)/2):0;
+      }
+      function updatePreviewPanTransform(){
+        video.style.transform="";
+        const travel=getHorizontalCropTravel();
+        if(travel>0&&state.cropOffsetX)video.style.transform=`translateX(${state.cropOffsetX*travel}px)`;
+      }
+      function getFramingGuideGeometry(){
+        const content=getVideoContentRect();if(!content.width||!content.height)return null;
+        const ratio=getSelectedAspectRatio(),travel=getHorizontalCropTravel(content),baseLeft=content.left-state.cropOffsetX*travel;
+        let width,height;
+        if(content.width/content.height>ratio){height=content.height;width=height*ratio;}
+        else{width=content.width;height=width/ratio;}
+        return{left:baseLeft+(content.width-width)/2,top:content.top+(content.height-height)/2,width,height,sourceLeft:baseLeft,sourceTop:content.top,sourceWidth:content.width,sourceHeight:content.height,travel};
+      }
+      function drawFramingGuides(target,canvasRect){
+        if(!state.loaded||$("#exportAspect").value==="source")return;
+        const guide=getFramingGuideGeometry();if(!guide)return;
+        const left=guide.left-canvasRect.left,top=guide.top-canvasRect.top,sourceLeft=guide.sourceLeft-canvasRect.left,sourceTop=guide.sourceTop-canvasRect.top;
+        target.save();
+        if($("#exportFit").value==="fill"){
+          target.fillStyle="rgba(3,6,12,.58)";
+          target.fillRect(sourceLeft,sourceTop,guide.sourceWidth,Math.max(0,top-sourceTop));
+          target.fillRect(sourceLeft,top+guide.height,guide.sourceWidth,Math.max(0,sourceTop+guide.sourceHeight-top-guide.height));
+          target.fillRect(sourceLeft,top,Math.max(0,left-sourceLeft),guide.height);
+          target.fillRect(left+guide.width,top,Math.max(0,sourceLeft+guide.sourceWidth-left-guide.width),guide.height);
+        }
+        target.strokeStyle="#dbeafe";target.lineWidth=1.5;target.setLineDash([6,4]);target.strokeRect(left,top,guide.width,guide.height);target.setLineDash([]);
+        if($("#exportFit").value==="fill"){
+          const handleSize=8,handles=[[left,top],[left+guide.width,top],[left,top+guide.height],[left+guide.width,top+guide.height]];
+          target.fillStyle="#0b0c0e";target.strokeStyle="#60a5fa";target.lineWidth=2;
+          handles.forEach(([x,y])=>{target.fillRect(x-handleSize/2,y-handleSize/2,handleSize,handleSize);target.strokeRect(x-handleSize/2,y-handleSize/2,handleSize,handleSize);});
+        }
+        if($("#exportAspect").value==="9:16"&&$("#safeZoneToggle").checked){
+          const rightStart=left+guide.width*.8,bottomStart=top+guide.height*.78;
+          target.fillStyle="rgba(251,113,133,.18)";target.fillRect(rightStart,top+guide.height*.06,guide.width*.2,guide.height*.68);
+          target.fillStyle="rgba(251,191,36,.18)";target.fillRect(left,bottomStart,guide.width,guide.height*.22);
+          target.strokeStyle="#fb7185";target.lineWidth=1;target.setLineDash([4,3]);target.strokeRect(rightStart,top+guide.height*.06,guide.width*.2,guide.height*.68);
+          target.strokeStyle="#fbbf24";target.strokeRect(left,bottomStart,guide.width,guide.height*.22);target.setLineDash([]);
+          target.strokeStyle="#34d399";target.strokeRect(left+guide.width*.06,top+guide.height*.05,guide.width*.7,guide.height*.7);
+          target.fillStyle="#fff";target.font="700 9px system-ui";target.textAlign="center";target.textBaseline="middle";
+          target.fillText("APP UI",rightStart+guide.width*.1,top+guide.height*.12);
+          target.fillStyle="#fef3c7";target.fillText("CAPTION UI",left+guide.width/2,bottomStart+guide.height*.11);
+        }
+        target.restore();
+      }
+      function updateFramingControls(){
+        const requested=$("#exportAspect").value,sourceRatio=video.videoWidth&&video.videoHeight?video.videoWidth/video.videoHeight:16/9;
+        const quickAspects=["16:9","9:16","1:1","4:3"],active=requested==="source"?quickAspects.reduce((best,item)=>Math.abs(Math.log(exportAspectRatios[item]/sourceRatio))<Math.abs(Math.log(exportAspectRatios[best]/sourceRatio))?item:best,quickAspects[0]):requested;
+        document.querySelectorAll(".aspect-button").forEach((button)=>{const selected=button.dataset.aspect===active;button.classList.toggle("active",selected);button.setAttribute("aria-pressed",String(selected));});
+        $("#safeZoneControl").hidden=requested!=="9:16";$("#safeZoneToggle").disabled=!state.loaded||state.busy;
+        updatePreviewPanTransform();
+        const canPan=getHorizontalCropTravel()>1&&state.loaded;
+        $("#stageWrap").classList.toggle("crop-draggable",canPan&&!state.busy);
+        $("#framingHelp").textContent=!state.loaded?"Choose an aspect ratio to preview the export frame.":canPan?"Fill crop: drag inside the frame to re-center the subject.":$("#exportFit").value==="fit"?"Fit keeps the full image; guides show the target frame.":"Crop handles show the output frame.";
+        const previewAspect=getSelectedAspectRatio();
+        $("#exportPreviewViewport").style.aspectRatio=String(previewAspect);
+        $("#exportPreviewVideo").style.objectFit=$("#exportFit").value==="fill"?"cover":"contain";
+        $("#exportPreviewVideo").style.objectPosition=`${50-state.cropOffsetX*50}% center`;
+        document.querySelectorAll(".aspect-button").forEach((button)=>button.disabled=state.busy);
+        drawOverlay();drawExportPreviewOverlay();
+      }
+      function drawExportPreviewOverlay(){
+        const media=$("#exportPreviewVideo"),canvas=$("#exportPreviewOverlay"),rect=canvas.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
+        if(!media.videoWidth||!media.videoHeight||!rect.width||!rect.height){canvas.width=1;canvas.height=1;return;}
+        const width=Math.max(1,Math.round(rect.width*dpr)),height=Math.max(1,Math.round(rect.height*dpr));
+        if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
+        const target=canvas.getContext("2d");target.setTransform(dpr,0,0,dpr,0,0);target.clearRect(0,0,rect.width,rect.height);
+        const fitMode=$("#exportFit").value,content=getOutputContentRect(rect.width,rect.height,media.videoWidth,media.videoHeight);
+        drawOverlayItems(target,content,1,{left:0,top:0,width:rect.width,height:rect.height},fitMode,false,state.exportPreview&&state.exportPreview.range.clipId||state.activeClipId,media.currentTime,media.videoWidth,media.videoHeight);
+      }
+      function getOutputContentRect(width,height,sourceWidth=video.videoWidth,sourceHeight=video.videoHeight){
+        const scale=$("#exportFit").value==="fill"?Math.max(width/sourceWidth,height/sourceHeight):Math.min(width/sourceWidth,height/sourceHeight);
+        const contentWidth=sourceWidth*scale,contentHeight=sourceHeight*scale;
+        const pan=$("#exportFit").value==="fill"?state.cropOffsetX*Math.max(0,(contentWidth-width)/2):0;
+        return{left:(width-contentWidth)/2+pan,top:(height-contentHeight)/2,width:contentWidth,height:contentHeight,scale};
+      }
+      function renderTimeline(){
+        const lane=$("#markerLane"),total=sequenceDuration();lane.replaceChildren();
+        const zoom=Math.max(1,state.timelineZoom);$("#timelineContent").style.width=`${zoom*100}%`;$("#timelineZoomValue").value=`${zoom}×`;
+        [...state.markers.map((x)=>({...x,type:"marker"})),...state.tracks.map((x)=>({...x,type:"track"}))].forEach((item)=>{const position=sourceToSequenceTime(item.time,item.clipId);if(position===null)return;const marker=document.createElement("button");marker.type="button";marker.className=`timeline-marker${item.type==="track"?" track-marker":""}`;if(item.type==="track"&&state.selectedAnnotation&&state.selectedAnnotation.type==="track"&&state.selectedAnnotation.id===item.id)marker.classList.add("selected");marker.style.left=`${total?Math.min(100,position/total*100):0}%`;marker.title=`${item.type==="track"?"Track point":item.label||"Marker"} · ${getClipById(item.clipId).file.name} · ${formatTime(item.time,true)}`;marker.setAttribute("aria-label",marker.title);marker.addEventListener("click",(event)=>{event.stopPropagation();if(item.type==="track")selectCanvasItem("track",item.id);activateClip(item.clipId,item.time).catch((error)=>toast(error.message));});lane.append(marker);});
+        const ruler=$("#timeRuler");ruler.replaceChildren();
+        if(total){for(let i=0;i<=4;i++){const tick=document.createElement("span");tick.textContent=formatTimelineSeconds(total*i/4);tick.style.left=`${i*25}%`;ruler.append(tick);}}
+        const pieces=$("#timelineSegments");pieces.replaceChildren();
+        state.segments.forEach((segment,index)=>{const piece=document.createElement("div");piece.className="timeline-segment";piece.style.width=`${total?(segment.end-segment.start)/total*100:0}%`;const clip=getClipById(segment.clipId),part=state.segments.slice(0,index).filter((item)=>item.clipId===segment.clipId).length+1;piece.title=`${clip?clip.file.name:"Clip"} · Piece ${part} · ${formatTime(segment.start,true)}–${formatTime(segment.end,true)}`;const label=document.createElement("span");label.textContent=`${clip?clip.file.name:"Clip"}${state.segments.filter((item)=>item.clipId===segment.clipId).length>1?` · ${part}`:""}`;piece.append(label);pieces.append(piece);});
+        const textLane=$("#textLane");textLane.replaceChildren();
+        state.texts.forEach((item)=>state.segments.filter((segment)=>segment.clipId===item.clipId).forEach((segment)=>{const start=Math.max(item.start,segment.start),end=Math.min(item.end,segment.end);if(end<=start||!total)return;const position=sourceToSequenceTime(start,item.clipId);if(position===null)return;const block=document.createElement("button");block.type="button";block.className=`timeline-text-overlay${item.kind==="title"?" title-overlay":""}`;if(state.selectedAnnotation&&state.selectedAnnotation.type==="text"&&state.selectedAnnotation.id===item.id)block.classList.add("selected");block.style.left=`${position/total*100}%`;block.style.width=`${(end-start)/total*100}%`;block.title=`${item.kind==="caption"?"Caption":"On-screen text"} · ${formatTime(start,true)}`;const label=document.createElement("span");label.textContent=item.text;block.append(label);block.addEventListener("click",(event)=>{event.stopPropagation();selectCanvasItem("text",item.id);activateClip(item.clipId,start).catch((error)=>toast(error.message));});textLane.append(block);}));
+        const audioLane=$("#audioLane");audioLane.replaceChildren();audioLane.classList.toggle("has-music",Boolean(state.musicFile));
+        if(state.musicFile&&total){const musicBlock=document.createElement("div");musicBlock.className="music-clip";musicBlock.textContent=state.musicFile.name;musicBlock.title=`${state.musicFile.name} · ${formatTimelineSeconds(state.musicAudio&&Number.isFinite(state.musicAudio.duration)?state.musicAudio.duration:0)}`;musicBlock.style.width=`${Math.min(100,(state.musicAudio&&Number.isFinite(state.musicAudio.duration)?state.musicAudio.duration:total)/total*100)}%`;audioLane.append(musicBlock);}
+        $("#durationLabel").textContent=formatTimelineSeconds(total);$("#seek").max=String(total);updateTimelineSelection();updateTimelineCursor();
+        $("#markerList").innerHTML=state.markers.length?state.markers.map((x,i)=>`<div class="list-row"><span class="list-main">${safeText(x.label||`Marker ${i+1}`)}</span><span class="list-meta">${formatTime(x.time,true)}</span><button class="text-button" data-jump="${x.time}" data-clip-id="${x.clipId}">Go</button></div>`).join(""):'<div class="empty-list">Markers you add will appear here.</div>';
+        $("#markerList").querySelectorAll("[data-jump]").forEach((b)=>b.addEventListener("click",()=>activateClip(b.dataset.clipId,Number(b.dataset.jump)).catch((error)=>toast(error.message))));
+      }
+      function updateTimelineCursor(){const total=sequenceDuration(),position=sourceToSequenceTime(video.currentTime,state.activeClipId);$("#timelinePlayhead").style.left=`${total?Math.min(100,(position===null?total:position)/total*100):0}%`;}
+      function updateTimelineSelection(){
+        const total=sequenceDuration(),start=Number($("#inPoint").value),end=Number($("#outPoint").value),selection=$("#timelineSelection");
+        if(!total||!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<=start||end>total){selection.hidden=true;updateShortFormatStatus();return;}
+        selection.hidden=false;selection.style.left=`${start/total*100}%`;selection.style.width=`${(end-start)/total*100}%`;updateShortFormatStatus();
+      }
+      function renderTexts(){
+        $("#textList").innerHTML=state.texts.length?state.texts.map((item)=>`<div class="list-row"><span class="list-main">${safeText(item.text)}</span><span class="list-meta">${safeText(getClipById(item.clipId).file.name)} · ${formatTime(item.start,true)}–${formatTime(item.end,true)}</span><button class="text-button" data-text-jump="${item.id}">Go</button><button class="text-button" data-text-delete="${item.id}" aria-label="Delete text overlay">Delete</button></div>`).join(""):'<div class="empty-list">No captions or text yet.</div>';
+        $("#textList").querySelectorAll("[data-text-jump]").forEach((button)=>button.addEventListener("click",()=>{const item=state.texts.find((entry)=>entry.id===button.dataset.textJump);if(item)activateClip(item.clipId,item.start).catch((error)=>toast(error.message));}));
+        $("#textList").querySelectorAll("[data-text-delete]").forEach((button)=>button.addEventListener("click",()=>{saveEditHistory();state.texts=state.texts.filter((item)=>item.id!==button.dataset.textDelete);if(state.selectedAnnotation&&state.selectedAnnotation.type==="text"&&state.selectedAnnotation.id===button.dataset.textDelete)selectCanvasItem(null,null);renderTexts();renderTimeline();drawOverlay();}));
+      }
+      function renderNotes(){ $("#noteList").innerHTML=state.notes.length?state.notes.map((x)=>`<div class="list-row"><span class="list-main">${safeText(x.text)}</span><span class="list-meta">${safeText(getClipById(x.clipId).file.name)} · ${formatTime(x.time,true)}</span><button class="text-button" data-jump="${x.time}" data-clip-id="${x.clipId}">Go</button></div>`).join(""):'<div class="empty-list">No notes yet.</div>';$("#noteList").querySelectorAll("[data-jump]").forEach((b)=>b.addEventListener("click",()=>activateClip(b.dataset.clipId,Number(b.dataset.jump)).catch((error)=>toast(error.message))));}
+      function renderTracks(){ $("#trackList").innerHTML=state.tracks.length?state.tracks.map((x,i)=>`<div class="list-row"><span class="list-main">Point ${i+1}</span><span class="list-meta">${safeText(getClipById(x.clipId).file.name)} · ${formatTime(x.time,true)}</span><button class="text-button" data-jump="${x.time}" data-clip-id="${x.clipId}">Go</button></div>`).join(""):'<div class="empty-list">Select Track point, then click a subject in the frame.</div>';$("#trackList").querySelectorAll("[data-jump]").forEach((b)=>b.addEventListener("click",()=>activateClip(b.dataset.clipId,Number(b.dataset.jump)).catch((error)=>toast(error.message))));}
+      function clearRenderedClipDownload(){
+        if(state.downloadUrl)URL.revokeObjectURL(state.downloadUrl);
+        state.downloadUrl=null;$("#saveRenderedClip").hidden=true;$("#saveRenderedClip").removeAttribute("href");$("#saveRenderedClip").removeAttribute("download");
+      }
+      function createId(){return window.crypto&&crypto.randomUUID?crypto.randomUUID():`${Date.now()}-${Math.random()}`;}
+      function readVideoMetadata(file){
+        const url=URL.createObjectURL(file),probe=document.createElement("video");probe.preload="metadata";
+        return new Promise((resolve,reject)=>{
+          let settled=false,timer;
+          const cleanup=()=>{clearTimeout(timer);probe.removeEventListener("loadedmetadata",onReady);probe.removeEventListener("error",onError);probe.removeAttribute("src");probe.load();};
+          const finish=(error,result)=>{if(settled)return;settled=true;cleanup();if(error){URL.revokeObjectURL(url);reject(error);}else resolve({...result,url});};
+          const onReady=()=>{if(!Number.isFinite(probe.duration)||probe.duration<=0){finish(new Error(`${file.name} has no readable video duration.`));return;}finish(null,{duration:probe.duration,width:probe.videoWidth,height:probe.videoHeight});};
+          const onError=()=>finish(new Error(`The browser could not read ${file.name}.`));
+          probe.addEventListener("loadedmetadata",onReady);probe.addEventListener("error",onError);timer=setTimeout(()=>finish(new Error(`Timed out reading ${file.name}.`)),15000);
+          probe.src=url;probe.load();
+        });
+      }
+      function renderClipList(){
+        const list=$("#clipList");list.replaceChildren();list.hidden=!state.clips.length;
+        state.clips.forEach((clip,index)=>{
+          const row=document.createElement("div");row.className="clip-list-item";
+          const name=document.createElement("span");name.className="clip-list-name";name.textContent=`${index+1}. ${clip.file.name} · ${formatTimelineSeconds(clip.duration||0)}`;name.title=clip.file.name;row.append(name);
+          const up=document.createElement("button");up.type="button";up.className="button";up.textContent="↑";up.title="Move clip earlier";up.setAttribute("aria-label",`Move ${clip.file.name} earlier`);up.disabled=index===0||state.busy;up.addEventListener("click",()=>moveClip(clip.id,-1));row.append(up);
+          const down=document.createElement("button");down.type="button";down.className="button";down.textContent="↓";down.title="Move clip later";down.setAttribute("aria-label",`Move ${clip.file.name} later`);down.disabled=index===state.clips.length-1||state.busy;down.addEventListener("click",()=>moveClip(clip.id,1));row.append(down);
+          const remove=document.createElement("button");remove.type="button";remove.className="button danger";remove.textContent="×";remove.title="Remove clip";remove.setAttribute("aria-label",`Remove ${clip.file.name}`);remove.disabled=state.clips.length===1||state.busy;remove.addEventListener("click",()=>removeClip(clip.id));row.append(remove);
+          list.append(row);
+        });
+      }
+      function adjustTimelineRange(){
+        const total=sequenceDuration();let start=Number($("#inPoint").value),end=Number($("#outPoint").value);
+        if(!Number.isFinite(start)||start<0)start=0;if(!Number.isFinite(end)||end<=start||end>total){start=0;end=total;}
+        $("#inPoint").value=String(Number(start.toFixed(3)));$("#outPoint").value=String(Number(end.toFixed(3)));
+      }
+      function moveClip(clipId,offset){
+        if(state.busy)return;
+        stopClipPreview();clearRenderedClipDownload();
+        const from=state.clips.findIndex((clip)=>clip.id===clipId),to=from+offset;if(from<0||to<0||to>=state.clips.length)return;
+        const [clip]=state.clips.splice(from,1);state.clips.splice(to,0,clip);
+        state.segments=state.clips.flatMap((item)=>state.segments.filter((segment)=>segment.clipId===item.id));
+        adjustTimelineRange();renderClipList();renderTimeline();updateTime();
+      }
+      function removeClip(clipId){
+        if(state.busy)return;
+        stopClipPreview();clearRenderedClipDownload();
+        const index=state.clips.findIndex((clip)=>clip.id===clipId);if(index<0||state.clips.length===1)return;
+        const [removed]=state.clips.splice(index,1),wasActive=state.activeClipId===clipId;
+        URL.revokeObjectURL(removed.url);state.segments=state.segments.filter((segment)=>segment.clipId!==clipId);
+        state.markers=state.markers.filter((item)=>item.clipId!==clipId);state.notes=state.notes.filter((item)=>item.clipId!==clipId);state.tracks=state.tracks.filter((item)=>item.clipId!==clipId);state.measurements=state.measurements.filter((item)=>item.clipId!==clipId);state.texts=state.texts.filter((item)=>item.clipId!==clipId);if(state.selectedAnnotation){state.selectedAnnotation=null;$("#canvasMiniToolbar").hidden=true;}state.shorts=[];
+        adjustTimelineRange();renderClipList();renderNotes();renderTracks();renderTexts();renderTimeline();setStatus($("#clipStatus"),`${removed.file.name} removed from the sequence.`,"success");
+        if(wasActive){const next=state.clips[Math.min(index,state.clips.length-1)],firstSegment=state.segments.find((segment)=>segment.clipId===next.id);activateClip(next.id,firstSegment?firstSegment.start:0).then(updateAIAvailability).catch((error)=>toast(error.message));}
+        else{updateShortFormatStatus();updateAIAvailability();}
+      }
+      async function attachFiles(files){
+        if(state.busy||!state.loaded||!files.length)return;
+        stopClipPreview();clearRenderedClipDownload();state.busy=true;setLoaded(true);updateShortFormatStatus();setStatus($("#clipStatus"),"Reading attached clip metadata locally…","");
+        const pending=[];
+        try{
+          for(const file of files){
+            if(!file.type.startsWith("video/"))throw new Error(`${file.name} is not a supported video file.`);
+            const metadata=await readVideoMetadata(file);pending.push({id:createId(),file,url:metadata.url,duration:metadata.duration,width:metadata.width,height:metadata.height});
+          }
+          pending.forEach((clip)=>{state.clips.push(clip);state.segments.push({clipId:clip.id,start:0,end:clip.duration});});
+          $("#outPoint").value=String(Number(sequenceDuration().toFixed(3)));renderClipList();renderTimeline();updateShortFormatStatus();
+          setStatus($("#clipStatus"),`${pending.length} clip${pending.length===1?"":"s"} attached to the end of the sequence.`,"success");
+        }catch(error){
+          pending.forEach((clip)=>URL.revokeObjectURL(clip.url));setStatus($("#clipStatus"),error.message,"error");
+        }finally{
+          state.busy=false;setLoaded(true);renderClipList();updateShortFormatStatus();
+        }
+      }
+      function loadFile(file){
+        if(state.busy){toast("Wait for the current operation to finish before replacing the project.");return;}
+        if(!file||!file.type.startsWith("video/")){toast("Choose a supported video file.");return;}
+        stopClipPreview();stopExportPreview(true);clearRenderedClipDownload();$("#renderStatus").textContent="";state.cropOffsetX=0;video.style.transform="";
+        state.clips.forEach((clip)=>URL.revokeObjectURL(clip.url));const clip={id:createId(),file,url:URL.createObjectURL(file),duration:null,width:0,height:0};
+        Object.assign(state,{file,url:clip.url,clips:[clip],activeClipId:clip.id,mediaClipId:clip.id,sourceLoadToken:state.sourceLoadToken+1,segments:[],markers:[],notes:[],tracks:[],measurements:[],texts:[],measureStart:null,selectedAnnotation:null,shorts:[],undoStack:[],redoStack:[]});$("#canvasMiniToolbar").hidden=true;$("#inPoint").value="0";$("#outPoint").value="0";$("#exportDimensions").textContent="Output size follows source video";$("#clipStatus").textContent="";updateHistoryButtons();
+        $("#shortList").innerHTML='<div class="empty-list">Prompt-generated clip suggestions appear here. Rendering each suggestion is a separate local action.</div>';$("#comparePanel").classList.remove("visible");video.src=state.url;video.load();setLoaded(false);renderTimeline();renderNotes();renderTracks();renderTexts();setStatus($("#aiStatus"),"No video has been sent to AI.","");
+      }
+      $("#chooseVideo").addEventListener("click",()=>$("#videoFile").click());$("#videoFile").addEventListener("change",(e)=>{loadFile(e.target.files[0]);e.target.value="";});
+      $("#attachClips").addEventListener("click",()=>$("#attachVideoFiles").click());$("#attachVideoFiles").addEventListener("change",(event)=>{stopExportPreview(true);attachFiles(Array.from(event.target.files||[]));event.target.value="";});
+      const dropZone=$("#dropZone");["dragenter","dragover"].forEach((name)=>dropZone.addEventListener(name,(e)=>{e.preventDefault();dropZone.classList.add("dragging");}));["dragleave","drop"].forEach((name)=>dropZone.addEventListener(name,(e)=>{e.preventDefault();dropZone.classList.remove("dragging");}));dropZone.addEventListener("drop",(e)=>loadFile(e.dataTransfer.files[0]));
+      video.addEventListener("loadedmetadata",()=>{
+        const clip=getActiveClip();if(!clip)return;
+        if(!Number.isFinite(clip.duration)||clip.duration<=0){
+          clip.duration=video.duration;clip.width=video.videoWidth;clip.height=video.videoHeight;
+          if(Number.isFinite(clip.duration)&&clip.duration>0)state.segments.push({clipId:clip.id,start:0,end:clip.duration});
+          $("#outPoint").value=String(Number(sequenceDuration().toFixed(3)));
+        }
+        setLoaded(true);$("#seek").max=String(sequenceDuration());$("#durationLabel").textContent=formatTimelineSeconds(sequenceDuration());$("#videoDimensions").textContent=`${video.videoWidth} × ${video.videoHeight}`;updateExportDimensions();resizeOverlay();renderClipList();renderTimeline();
+      });
+      video.addEventListener("timeupdate",updateTime);video.addEventListener("seeked",updateTime);video.addEventListener("ended",updateTime);video.addEventListener("play",()=>{$("#playPause").textContent="Ⅱ";});video.addEventListener("pause",()=>{$("#playPause").textContent="▶";});video.addEventListener("error",()=>toast("This browser could not decode the selected video."));window.addEventListener("resize",resizeOverlay);
+      $("#playPause").addEventListener("click",()=>video.paused?video.play().catch((error)=>toast(error.message)):video.pause());$("#stepBack").addEventListener("click",()=>{video.pause();seekSequenceTime(Math.max(0,getCurrentSequenceTime()-1/state.frameRate));});$("#stepForward").addEventListener("click",()=>{video.pause();seekSequenceTime(Math.min(sequenceDuration(),getCurrentSequenceTime()+1/state.frameRate));});$("#playbackRate").addEventListener("change",(e)=>{video.playbackRate=Number(e.target.value);});$("#frameRate").addEventListener("change",(e)=>{state.frameRate=Number(e.target.value);updateExportSummary();});$("#seek").addEventListener("input",(e)=>seekSequenceTime(Number(e.target.value)));
+      document.querySelectorAll(".aspect-button").forEach((button)=>button.addEventListener("click",()=>{if(state.busy)return;$("#exportAspect").value=button.dataset.aspect;updateExportDimensions();updateShortFormatStatus();}));
+      $("#safeZoneToggle").addEventListener("change",drawOverlay);
+      $("#longFormMode").addEventListener("click",()=>{if(state.busy)return;$("#exportAspect").value="16:9";updateExportDimensions();updateShortFormatStatus();});
+      $("#shortFormMode").addEventListener("click",()=>{if(state.busy)return;$("#exportAspect").value="9:16";updateExportDimensions();updateShortFormatStatus();});
+      $("#exportAspect").addEventListener("change",()=>{updateExportDimensions();updateShortFormatStatus();});$("#exportFit").addEventListener("change",updateExportDimensions);$("#exportQuality").addEventListener("change",updateExportDimensions);$("#exportFormat").addEventListener("change",()=>{clearRenderedClipDownload();updateExportFormatLabels();updateExportSummary();});$("#cancelRender").addEventListener("click",()=>{if(!state.busy)return;state.cancelRequested=true;$("#cancelRender").disabled=true;setStatus($("#renderStatus"),"Canceling local render…","");if(state.ffmpeg)state.ffmpeg.terminate();});
+      function updateFullscreenButton(){const expanded=document.fullscreenElement===layout||layout.classList.contains("focus-mode");$("#fullscreenToggle").textContent=expanded?"✕ Exit fullscreen":"⛶ Fullscreen";$("#fullscreenToggle").setAttribute("aria-label",expanded?"Exit fullscreen editing workspace":"Expand editing workspace to fullscreen");}
+      $("#fullscreenToggle").addEventListener("click",async()=>{if(document.fullscreenElement===layout){await document.exitFullscreen();updateFullscreenButton();return;}if(layout.classList.contains("focus-mode")){layout.classList.remove("focus-mode");updateFullscreenButton();return;}if(typeof layout.requestFullscreen!=="function"){layout.classList.add("focus-mode");updateFullscreenButton();return;}try{await layout.requestFullscreen();}catch(error){layout.classList.add("focus-mode");updateFullscreenButton();toast("Browser fullscreen was blocked; expanded editing workspace instead.");}});
+      document.addEventListener("fullscreenchange",updateFullscreenButton);
+      $("#timelineTrack").addEventListener("click",(e)=>seekTimelineAt(e,e.currentTarget));$("#textLane").addEventListener("click",(e)=>seekTimelineAt(e,e.currentTarget));$("#markerLane").addEventListener("click",(e)=>seekTimelineAt(e,e.currentTarget));$("#audioLane").addEventListener("click",(e)=>seekTimelineAt(e,e.currentTarget));$("#timeRuler").addEventListener("click",(e)=>seekTimelineAt(e,e.currentTarget));
+      function snapSequenceTime(time){
+        if(!state.snapEnabled)return time;
+        const points=[0,sequenceDuration(),...state.markers.map((item)=>sourceToSequenceTime(item.time,item.clipId))];
+        let boundary=0;
+        state.segments.forEach((segment,index)=>{boundary+=segment.end-segment.start;if(index<state.segments.length-1)points.push(boundary);});
+        const nearest=points.filter(Number.isFinite).reduce((best,point)=>Math.abs(point-time)<Math.abs(best-time)?point:best,time);
+        return Math.abs(nearest-time)<=.25?nearest:time;
+      }
+      function seekTimelineAt(event,element){const total=sequenceDuration();if(!total)return;const rect=element.getBoundingClientRect(),time=Math.max(0,Math.min(1,(event.clientX-rect.left)/rect.width))*total;seekSequenceTime(snapSequenceTime(time));}
+      $("#splitClip").addEventListener("click",()=>{
+        stopClipPreview();
+        const index=state.segments.findIndex((segment)=>segment.clipId===state.activeClipId&&video.currentTime>=segment.start&&video.currentTime<segment.end),segment=state.segments[index],frame=1/state.frameRate;
+        if(!segment||video.currentTime<=segment.start+frame/2||video.currentTime>=segment.end-frame/2){toast("Move the playhead inside a piece before splitting.");return;}
+        saveEditHistory();state.segments.splice(index,1,{clipId:segment.clipId,start:segment.start,end:video.currentTime},{clipId:segment.clipId,start:video.currentTime,end:segment.end});renderTimeline();toast("Split at the playhead. Move into a piece and choose Delete piece to remove it.");
+      });
+      $("#deleteSegment").addEventListener("click",()=>{
+        stopClipPreview();
+        const index=state.segments.findIndex((segment)=>segment.clipId===state.activeClipId&&video.currentTime>=segment.start&&video.currentTime<segment.end);
+        if(index<0){toast("Move the playhead onto a video piece first.");return;}
+        if(state.segments.length===1){toast("A video must keep at least one piece.");return;}
+        if(!state.rippleEnabled){toast("Ripple is off, but this timeline currently supports ripple deletion only.");return;}
+        saveEditHistory();const removed=state.segments.splice(index,1)[0],next=state.segments[index],previous=state.segments[index-1],target=next?{clipId:next.clipId,time:next.start}:{clipId:previous.clipId,time:Math.max(previous.start,previous.end-1/state.frameRate)};
+        video.pause();adjustTimelineRange();renderTimeline();activateClip(target.clipId,target.time).catch((error)=>toast(error.message));toast(`Removed ${formatTime(removed.start,false)}–${formatTime(removed.end,false)}; later pieces shifted left.`);
+      });
+      $("#addMarker").addEventListener("click",()=>{const label=prompt("Name this marker (optional):","");if(label===null)return;saveEditHistory();state.markers.push({clipId:state.activeClipId,time:video.currentTime,label:label.trim()});state.markers.sort((a,b)=>sourceToSequenceTime(a.time,a.clipId)-sourceToSequenceTime(b.time,b.clipId));renderTimeline();});
+      $("#saveNote").addEventListener("click",()=>{const field=$("#noteInput"),text=field.value.trim();if(!text){field.focus();return;}saveEditHistory();state.notes.push({clipId:state.activeClipId,time:video.currentTime,text});state.notes.sort((a,b)=>sourceToSequenceTime(a.time,a.clipId)-sourceToSequenceTime(b.time,b.clipId));field.value="";renderNotes();});$("#noteInput").addEventListener("keydown",(e)=>{if(e.key==="Enter")$("#saveNote").click();});
+      document.querySelectorAll("[data-tool]").forEach((button)=>button.addEventListener("click",()=>{state.tool=button.dataset.tool;state.measureStart=null;document.querySelectorAll("[data-tool]").forEach((item)=>item.classList.toggle("active",item===button));overlay.style.cursor=state.tool==="select"?"default":"crosshair";$("#toolHelp").textContent=state.tool==="measure"?"Click two points in the image to measure their distance in source pixels (not real-world units).":state.tool==="track"?"Click a subject to add a manually placed point at this frame. Add more points as you step through frames.":"Choose a tool, then click on the video. Measurements and track points are manual annotations; no automatic detection runs."; }));
+      overlay.addEventListener("pointerdown",(event)=>{
+        if(event.button!==0||state.busy||!state.loaded||state.tool!=="select")return;
+        const guide=getFramingGuideGeometry(),travel=getHorizontalCropTravel();
+        if(!guide||travel<=1||event.clientX<guide.left||event.clientX>guide.left+guide.width||event.clientY<guide.top||event.clientY>guide.top+guide.height)return;
+        state.cropPointer={pointerId:event.pointerId,startX:event.clientX,startOffset:state.cropOffsetX,travel,moved:false};
+        overlay.setPointerCapture(event.pointerId);$("#stageWrap").classList.add("crop-dragging");event.preventDefault();
+      });
+      overlay.addEventListener("pointermove",(event)=>{
+        const drag=state.cropPointer;if(!drag||drag.pointerId!==event.pointerId)return;
+        const delta=event.clientX-drag.startX;if(Math.abs(delta)>2)drag.moved=true;
+        if(drag.moved){state.cropOffsetX=Math.max(-1,Math.min(1,drag.startOffset+delta/drag.travel));updatePreviewPanTransform();drawOverlay();}
+      });
+      const finishCropDrag=(event)=>{
+        const drag=state.cropPointer;if(!drag||drag.pointerId!==event.pointerId)return;
+        state.suppressOverlayClick=drag.moved;state.cropPointer=null;$("#stageWrap").classList.remove("crop-dragging");
+        if(overlay.hasPointerCapture(event.pointerId))overlay.releasePointerCapture(event.pointerId);
+      };
+      overlay.addEventListener("pointerup",finishCropDrag);overlay.addEventListener("pointercancel",finishCropDrag);
+      overlay.addEventListener("click",(e)=>{if(state.suppressOverlayClick){state.suppressOverlayClick=false;return;}if(!state.file)return;const r=getVideoContentRect();if(!r.width||e.clientX<r.left||e.clientX>r.left+r.width||e.clientY<r.top||e.clientY>r.top+r.height)return;const x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;if(state.tool==="select"){selectCanvasItemAt(x,y);return;}if(state.tool==="track"){saveEditHistory();const track={id:createId(),clipId:state.activeClipId,time:video.currentTime,x,y};state.tracks.push(track);state.tracks.sort((a,b)=>sourceToSequenceTime(a.time,a.clipId)-sourceToSequenceTime(b.time,b.clipId));renderTracks();selectCanvasItem("track",track.id);}else if(!state.measureStart||state.measureStart.clipId!==state.activeClipId){state.measureStart={clipId:state.activeClipId,x,y};toast("Click the second point to complete the measurement.");}else{saveEditHistory();state.measurements.push({clipId:state.activeClipId,time:video.currentTime,x1:state.measureStart.x,y1:state.measureStart.y,x2:x,y2:y});state.measureStart=null;drawOverlay();}});
+      function resizeOverlay(){updatePreviewPanTransform();drawOverlay();drawExportPreviewOverlay();}
+      function setClipPoint(id){stopClipPreview();$(`#${id}`).value=String(Number(getCurrentSequenceTime().toFixed(3)));updateTimelineSelection();updateExportSummary();}$("#setIn").addEventListener("click",()=>setClipPoint("inPoint"));$("#setOut").addEventListener("click",()=>setClipPoint("outPoint"));["inPoint","outPoint"].forEach((id)=>$(`#${id}`).addEventListener("input",()=>{stopClipPreview();updateTimelineSelection();updateExportSummary();}));
+      $("#overlayText").addEventListener("input",()=>{$("#addOverlayText").disabled=!state.file||!$("#overlayText").value.trim();});
+      $("#addOverlayText").addEventListener("click",()=>{
+        const text=$("#overlayText").value.trim(),duration=Number($("#overlayDuration").value),start=video.currentTime,end=Math.min(video.duration,start+duration);
+        if(!text){$("#overlayText").focus();return;}
+        if(!Number.isFinite(duration)||duration<.5||duration>3600){toast("Choose a text duration between 0.5 and 3600 seconds.");return;}
+        if(end<=start){toast("There is no remaining video time at the playhead.");return;}
+        const id=createId();
+        saveEditHistory();state.texts.push({id,clipId:state.activeClipId,text,kind:$("#overlayKind").value,size:$("#overlaySize").value,position:$("#overlayPosition").value,start,end});state.texts.sort((a,b)=>sourceToSequenceTime(a.start,a.clipId)-sourceToSequenceTime(b.start,b.clipId));$("#overlayText").value="";$("#addOverlayText").disabled=true;renderTexts();selectCanvasItem("text",id);
+      });
+      $("#miniTextSize").addEventListener("change",(event)=>{const item=getSelectedAnnotation();if(!item||state.selectedAnnotation.type!=="text"||item.size===event.target.value)return;saveEditHistory();item.size=event.target.value;renderTimeline();drawOverlay();});
+      $("#miniTextPosition").addEventListener("change",(event)=>{const item=getSelectedAnnotation();if(!item||state.selectedAnnotation.type!=="text"||item.position===event.target.value)return;saveEditHistory();item.position=event.target.value;positionCanvasToolbar("text",item);renderTimeline();drawOverlay();});
+      ["miniTrackX","miniTrackY"].forEach((id)=>$(`#${id}`).addEventListener("change",(event)=>{const item=getSelectedAnnotation();if(!item||state.selectedAnnotation.type!=="track")return;const value=Number(event.target.value);if(!Number.isFinite(value)||value<0||value>1){event.target.value=String(item[id==="miniTrackX"?"x":"y"]);return;}const key=id==="miniTrackX"?"x":"y";if(item[key]===value)return;saveEditHistory();item[key]=value;if(key==="y")positionCanvasToolbar("track",item);drawOverlay();}));
+      $("#deleteCanvasItem").addEventListener("click",()=>{const selection=state.selectedAnnotation;if(!selection)return;saveEditHistory();if(selection.type==="text")state.texts=state.texts.filter((item)=>item.id!==selection.id);else state.tracks=state.tracks.filter((item)=>item.id!==selection.id);state.selectedAnnotation=null;$("#canvasMiniToolbar").hidden=true;renderTexts();renderTracks();renderTimeline();drawOverlay();});
+      $("#closeCanvasToolbar").addEventListener("click",()=>selectCanvasItem(null,null));
+      function captureFrame(canvas){if(!video.videoWidth||!video.videoHeight)return false;canvas.width=video.videoWidth;canvas.height=video.videoHeight;const context=canvas.getContext("2d");context.filter=getColorFilter();context.drawImage(video,0,0,canvas.width,canvas.height);context.filter="none";return true;}
+      $("#compareButton").addEventListener("click",()=>{if(!captureFrame($("#savedFrame")))return;$("#comparePanel").classList.add("visible");drawCurrentCompareFrame();});function drawCurrentCompareFrame(){if($("#comparePanel").classList.contains("visible"))captureFrame($("#currentFrame"));}$("#closeCompare").addEventListener("click",()=>$("#comparePanel").classList.remove("visible"));
+      function getClipRange(){const start=Number($("#inPoint").value),end=Number($("#outPoint").value);if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<=start||end>sequenceDuration())throw new Error("Choose a valid in/out range within the edited timeline.");return{start,end};}
+      function getClipRanges(start,end){
+        let sequenceStart=0;const ranges=[];
+        state.segments.forEach((segment)=>{const length=segment.end-segment.start,overlapStart=Math.max(start,sequenceStart),overlapEnd=Math.min(end,sequenceStart+length);if(overlapEnd>overlapStart)ranges.push({clipId:segment.clipId,start:segment.start+overlapStart-sequenceStart,end:segment.start+overlapEnd-sequenceStart,sequenceStart:overlapStart,sequenceEnd:overlapEnd});sequenceStart+=length;});
+        return ranges;
+      }
+      function getSequenceRangeForSource(clipId,start,end){
+        let sequenceTime=0,sequenceStart=null,sequenceEnd=null;
+        state.segments.forEach((segment)=>{const length=segment.end-segment.start;if(segment.clipId===clipId){const overlapStart=Math.max(start,segment.start),overlapEnd=Math.min(end,segment.end);if(overlapEnd>overlapStart){if(sequenceStart===null)sequenceStart=sequenceTime+overlapStart-segment.start;sequenceEnd=sequenceTime+overlapEnd-segment.start;}}sequenceTime+=length;});
+        return sequenceStart===null||sequenceEnd===null?null:{start:sequenceStart,end:sequenceEnd};
+      }
+      function stopClipPreview(message,atEnd){
+        if(!state.clipPreview)return;
+        const ranges=state.clipPreview.ranges;state.clipPreview=null;video.pause();
+        if(state.musicAudio)state.musicAudio.pause();
+        if(atEnd){const last=ranges[ranges.length-1],frameStep=Math.min(1/state.frameRate,(last.end-last.start)/2);activateClip(last.clipId,Math.max(last.start,last.end-frameStep/2)).then(updateTime).catch((error)=>toast(error.message));}
+        $("#previewClip").textContent="Preview selected edit";$("#previewClip").setAttribute("aria-pressed","false");$("#workspacePreviewToggle").hidden=true;$("#stageTitle").textContent=state.file?state.file.name:"Review workspace";
+        if(message)setStatus($("#renderStatus"),message,"success");
+      }
+      async function previewSelectedRange(){
+        if(state.busy)return;
+        if(state.clipPreview){stopClipPreview("Clip preview stopped. Adjust the range or preview again.");return;}
+        try{
+          const range=getClipRange(),ranges=getClipRanges(range.start,range.end);
+          if(!ranges.length)throw new Error("The selected source range contains no remaining video pieces.");
+          stopExportPreview(true);state.clipPreview={ranges,index:0};$("#previewClip").textContent="Stop preview";$("#previewClip").setAttribute("aria-pressed","true");$("#workspacePreviewToggle").hidden=false;$("#stageTitle").textContent=`Clip preview · ${formatTime(range.start,false)}–${formatTime(range.end,false)}`;
+          setStatus($("#renderStatus"),"Previewing the selected edit in the review workspace; deleted pieces are skipped.","");
+          video.pause();if(state.musicAudio)startMusicAt(range.start);await activateClip(ranges[0].clipId,ranges[0].start,true);
+        }catch(error){stopClipPreview();setStatus($("#renderStatus"),error.message,"error");}
+      }
+      function waitForExportPreviewMetadata(clip){
+        const media=$("#exportPreviewVideo");if(media.currentSrc===clip.url&&media.readyState>=1)return Promise.resolve();
+        return new Promise((resolve,reject)=>{
+          let timeout;const cleanup=()=>{clearTimeout(timeout);media.removeEventListener("loadedmetadata",onReady);media.removeEventListener("error",onError);};
+          const finish=(error)=>{cleanup();error?reject(error):resolve();},onReady=()=>finish(),onError=()=>finish(new Error(`The preview could not decode ${clip.file.name}.`));
+          media.pause();media.addEventListener("loadedmetadata",onReady);media.addEventListener("error",onError);timeout=setTimeout(()=>finish(new Error(`Timed out loading ${clip.file.name} for preview.`)),15000);
+          media.src=clip.url;media.load();if(media.readyState>=1)finish();
+        });
+      }
+      function seekExportPreview(time){
+        const media=$("#exportPreviewVideo");if(Math.abs(media.currentTime-time)<.015&&!media.seeking)return Promise.resolve();
+        return new Promise((resolve,reject)=>{
+          let timeout;const cleanup=()=>{clearTimeout(timeout);media.removeEventListener("seeked",onSeek);media.removeEventListener("error",onError);};
+          const finish=(error)=>{cleanup();error?reject(error):resolve();},onSeek=()=>finish(),onError=()=>finish(new Error("The preview could not seek to the selected edit range."));
+          media.addEventListener("seeked",onSeek);media.addEventListener("error",onError);timeout=setTimeout(()=>finish(new Error("Timed out seeking within the export preview.")),10000);
+          try{media.currentTime=time;}catch(error){finish(error);}
+        });
+      }
+      async function setExportPreviewRange(index,shouldPlay){
+        const preview=state.exportPreview;if(!preview)return;
+        const range=preview.ranges[index],clip=range&&getClipById(range.clipId);if(!clip)throw new Error("A clip in the selected preview is no longer available.");
+        preview.index=index;preview.range=range;preview.loading=true;
+        const media=$("#exportPreviewVideo");await waitForExportPreviewMetadata(clip);
+        if(state.exportPreview!==preview)return;
+        await seekExportPreview(range.start);if(state.exportPreview!==preview)return;
+        preview.loading=false;$("#exportPreviewPlaceholder").hidden=true;drawExportPreviewOverlay();
+        if(shouldPlay)await media.play();
+      }
+      function stopExportPreview(clearSource=false){
+        const media=$("#exportPreviewVideo");state.exportPreview=null;media.pause();
+        if(state.musicAudio)state.musicAudio.pause();
+        $("#previewClip").textContent="Preview selected edit";$("#previewClip").setAttribute("aria-pressed","false");
+        if(clearSource){media.removeAttribute("src");media.load();$("#exportPreviewPlaceholder").hidden=false;}
+        drawExportPreviewOverlay();
+      }
+      function updateExportPreview(){
+        const preview=state.exportPreview,media=$("#exportPreviewVideo");
+        if(!preview||preview.loading)return;
+        drawExportPreviewOverlay();
+        const range=preview.range;if(!range)return;
+        if(media.currentTime<range.start-.03){seekExportPreview(range.start).catch((error)=>setStatus($("#renderStatus"),error.message,"error"));return;}
+        if(media.currentTime<range.end-.025&&!media.ended)return;
+        const next=preview.index+1;
+        if(next<preview.ranges.length){setExportPreviewRange(next,true).catch((error)=>{if(state.exportPreview===preview){stopExportPreview();setStatus($("#renderStatus"),error.message,"error");}});return;}
+        const finalFrame=Math.max(range.start,range.end-Math.min(1/state.frameRate,.025));
+        state.exportPreview=null;media.pause();media.currentTime=finalFrame;
+        $("#previewClip").textContent="Preview selected edit";$("#previewClip").setAttribute("aria-pressed","false");
+        if(state.musicAudio)state.musicAudio.pause();drawExportPreviewOverlay();
+      }
+      async function toggleExportPreview(){
+        if(state.busy)return;
+        if(state.exportPreview){stopExportPreview();return;}
+        try{
+          const range=getClipRange(),ranges=getClipRanges(range.start,range.end);
+          if(!ranges.length)throw new Error("The selected range contains no remaining video pieces.");
+          stopClipPreview();state.exportPreview={ranges,index:0,range:ranges[0],loading:true};
+          $("#previewClip").textContent="Stop preview";$("#previewClip").setAttribute("aria-pressed","true");$("#exportPreviewPlaceholder").hidden=true;
+          await setExportPreviewRange(0,true);
+        }catch(error){if(state.exportPreview)stopExportPreview();setStatus($("#renderStatus"),error.message,"error");}
+      }
+      $("#previewClip").addEventListener("click",toggleExportPreview);
+      $("#previewWorkspace").addEventListener("click",()=>{$("#exportDialog").close();previewSelectedRange();});
+      $("#workspacePreviewToggle").addEventListener("click",()=>stopClipPreview("Clip preview stopped."));
+      $("#exportPreviewVideo").addEventListener("loadedmetadata",drawExportPreviewOverlay);
+      $("#exportPreviewVideo").addEventListener("timeupdate",updateExportPreview);
+      $("#exportPreviewVideo").addEventListener("seeked",drawExportPreviewOverlay);
+      $("#exportPreviewVideo").addEventListener("play",()=>{const preview=state.exportPreview;if(preview&&state.musicAudio)startMusicAt(preview.range.sequenceStart+$("#exportPreviewVideo").currentTime-preview.range.start);});
+      $("#exportPreviewVideo").addEventListener("pause",()=>{if(state.musicAudio)state.musicAudio.pause();});
+      $("#exportDialog").addEventListener("close",()=>{if(state.exportPreview||$("#exportPreviewVideo").hasAttribute("src"))stopExportPreview(true);});
+      function ensureAudioGraph(){
+        const AudioContextType=window.AudioContext||window.webkitAudioContext;
+        if(!AudioContextType)throw new Error("This browser does not support local audio mixing for a joined export.");
+        if(!state.audioContext){
+          const audioContext=new AudioContextType(),source=audioContext.createMediaElementSource(video),sourceGain=audioContext.createGain(),destination=audioContext.createMediaStreamDestination();
+          sourceGain.gain.value=state.sourceVolume;video.volume=1;source.connect(sourceGain);sourceGain.connect(audioContext.destination);sourceGain.connect(destination);
+          state.audioContext=audioContext;state.audioSource=source;state.audioSourceGain=sourceGain;state.audioDestination=destination;
+        }
+        if(state.musicAudio&&!state.musicSource){
+          state.musicSource=state.audioContext.createMediaElementSource(state.musicAudio);state.musicGain=state.audioContext.createGain();state.musicGain.gain.value=state.musicVolume;
+          state.musicAudio.volume=1;state.musicSource.connect(state.musicGain);state.musicGain.connect(state.audioContext.destination);state.musicGain.connect(state.audioDestination);
+        }
+        return state.audioContext;
+      }
+      function startMusicAt(sequenceTime){
+        if(!state.musicAudio||!Number.isFinite(state.musicAudio.duration)||state.musicAudio.duration<=0)return;
+        state.musicAudio.currentTime=sequenceTime%state.musicAudio.duration;state.musicAudio.play().catch((error)=>setStatus($("#audioStatus"),`Music playback failed: ${error.message}`,"error"));
+      }
+      function getAudioCaptureTrack(){
+        const audioContext=ensureAudioGraph();
+        return audioContext.resume().then(()=>{
+          const track=state.audioDestination.stream.getAudioTracks()[0];if(!track)throw new Error("The browser could not capture the clips' audio.");
+          return track;
+        });
+      }
+      function drawExportFrame(output,outputContext,fitMode){
+        if(video.readyState<2||!video.videoWidth||!video.videoHeight)return false;
+        const outputContent=getOutputContentRect(output.width,output.height),previewContent=getVideoContentRect(),overlayScale=previewContent.height?outputContent.height/previewContent.height:output.height/video.videoHeight,outputFrame={left:0,top:0,width:output.width,height:output.height};
+        outputContext.fillStyle="#000";outputContext.fillRect(0,0,output.width,output.height);outputContext.filter=getColorFilter();outputContext.drawImage(video,outputContent.left,outputContent.top,outputContent.width,outputContent.height);outputContext.filter="none";drawOverlayItems(outputContext,outputContent,overlayScale,outputFrame,fitMode);
+        return true;
+      }
+      async function getMP4WebCodecsConfig(outputSize){
+        if(typeof VideoEncoder==="undefined"||typeof AudioEncoder==="undefined"||typeof AudioData==="undefined"||typeof VideoFrame==="undefined"||typeof AudioWorkletNode==="undefined")return null;
+        await getAudioCaptureTrack();
+        const fps=Math.min(60,Math.max(1,Math.round(state.frameRate))),sampleRate=state.audioContext.sampleRate;
+        const macroblocks=Math.ceil(outputSize.width/16)*Math.ceil(outputSize.height/16),macroblocksPerSecond=macroblocks*fps;
+        const level=macroblocks<=3600&&macroblocksPerSecond<=108000?"1f"
+          :macroblocks<=8192&&macroblocksPerSecond<=245760?"28"
+            :macroblocks<=8704&&macroblocksPerSecond<=522240?"2a"
+              :macroblocks<=22080&&macroblocksPerSecond<=589824?"32"
+                :macroblocks<=36864&&macroblocksPerSecond<=983040?"33"
+                  :macroblocks<=36864&&macroblocksPerSecond<=2073600?"34":null;
+        if(!level)return null;
+        const videoConfig={codec:`avc1.4200${level}`,width:outputSize.width,height:outputSize.height,bitrate:getVideoBitrate(outputSize),framerate:fps,avc:{format:"avc"}};
+        const audioConfig={codec:"mp4a.40.2",sampleRate,numberOfChannels:2,bitrate:160000};
+        try{
+          const [videoSupport,audioSupport]=await Promise.all([VideoEncoder.isConfigSupported(videoConfig),AudioEncoder.isConfigSupported(audioConfig)]);
+          if(!videoSupport.supported||!audioSupport.supported)return null;
+          return{videoConfig,audioConfig,fps,sampleRate};
+        }catch(error){
+          console.warn("WebCodecs MP4 configuration is unavailable; using the local FFmpeg fallback.",error);
+          return null;
+        }
+      }
+      async function renderMP4WithWebCodecs(ranges,renderedDuration,output,outputContext,fitMode,config){
+        if(!window.Mp4Muxer)throw new Error("The local MP4 multiplexer did not load. Run npm run build:encoders and reload the app.");
+        const {Muxer,ArrayBufferTarget}=window.Mp4Muxer,fps=config.fps,frameDuration=Math.round(1000000/fps),maxAudioTimestamp=renderedDuration*1000000,muxer=new Muxer({target:new ArrayBufferTarget(),video:{codec:"avc",width:output.width,height:output.height,frameRate:fps},audio:{codec:"aac",numberOfChannels:2,sampleRate:config.sampleRate},fastStart:"in-memory",firstTimestampBehavior:"offset"});
+        const audioContext=state.audioContext,workletSource=`class LocalAudioCapture extends AudioWorkletProcessor{process(inputs,outputs){const input=inputs[0]||[],output=outputs[0]||[];for(let i=0;i<output.length;i++){const source=input[Math.min(i,input.length-1)];if(source)output[i].set(source);else output[i].fill(0)}if(input.length&&input[0].length){const channels=[input[0],input[1]||input[0]].map((channel)=>new Float32Array(channel));this.port.postMessage({channels},channels.map((channel)=>channel.buffer))}return true}}registerProcessor("local-audio-capture",LocalAudioCapture);`;
+        const moduleUrl=URL.createObjectURL(new Blob([workletSource],{type:"text/javascript"}));
+        let audioNode=null,mixedAudioSource=null,mutedGain=null,audioCaptureEnabled=false,encodingFailure=null,frameCount=0,audioTimestampFrames=0,queuedAudioFrames=0,lastVideoTimestamp=-1;
+        const audioQueue=[];
+        const maxAudioFrames=Math.ceil(renderedDuration*config.sampleRate/1024)*1024;
+        const failEncoding=(error)=>{encodingFailure=error instanceof Error?error:new Error(String(error));};
+        let videoEncoder=null,audioEncoder=null;
+        const encodeQueuedAudio=(flushPartial)=>{
+          while((queuedAudioFrames>=1024||(flushPartial&&queuedAudioFrames>0))&&audioTimestampFrames<maxAudioFrames){
+            const copiedFrames=Math.min(1024,queuedAudioFrames),planar=new Float32Array(2048);let written=0;
+            while(written<copiedFrames){
+              const head=audioQueue[0],count=Math.min(copiedFrames-written,head.channels[0].length-head.offset);
+              planar.set(head.channels[0].subarray(head.offset,head.offset+count),written);
+              planar.set(head.channels[1].subarray(head.offset,head.offset+count),1024+written);
+              head.offset+=count;written+=count;
+              if(head.offset===head.channels[0].length)audioQueue.shift();
+            }
+            const timestamp=Math.round(audioTimestampFrames*1000000/config.sampleRate),audioData=new AudioData({format:"f32-planar",sampleRate:config.sampleRate,numberOfFrames:1024,numberOfChannels:2,timestamp,data:planar});
+            try{audioEncoder.encode(audioData);}catch(error){failEncoding(error);}finally{audioData.close();}
+            audioTimestampFrames+=1024;queuedAudioFrames-=copiedFrames;
+          }
+        };
+        try{
+          videoEncoder=new VideoEncoder({output:(chunk,metadata)=>{try{muxer.addVideoChunk(chunk,metadata);}catch(error){failEncoding(error);}},error:failEncoding});
+          audioEncoder=new AudioEncoder({output:(chunk,metadata)=>{if(chunk.timestamp>=maxAudioTimestamp)return;try{muxer.addAudioChunk(chunk,metadata);}catch(error){failEncoding(error);}},error:failEncoding});
+          await audioContext.audioWorklet.addModule(moduleUrl);
+          audioNode=new AudioWorkletNode(audioContext,"local-audio-capture",{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:"explicit"});
+          mutedGain=audioContext.createGain();mutedGain.gain.value=0;
+          mixedAudioSource=audioContext.createMediaStreamSource(state.audioDestination.stream);mixedAudioSource.connect(audioNode);audioNode.connect(mutedGain);mutedGain.connect(audioContext.destination);
+          audioNode.port.onmessage=(event)=>{
+            if(!audioCaptureEnabled||audioEncoder.state!=="configured")return;
+            const channels=event.data.channels;
+            audioQueue.push({channels,offset:0});queuedAudioFrames+=channels[0].length;encodeQueuedAudio(false);
+          };
+          videoEncoder.configure(config.videoConfig);audioEncoder.configure(config.audioConfig);
+          const fitModeValue=fitMode;
+          let previousProgress=0;
+          updateRenderProgress(.05,"Encoding MP4 video and audio locally…");
+          for(let index=0;index<ranges.length;index++){
+            if(state.cancelRequested)throw new Error("Export canceled.");
+            const range=ranges[index];setStatus($("#renderStatus"),`Encoding piece ${index+1} of ${ranges.length} locally…`,"");
+            await activateClip(range.clipId,range.start);
+            if(encodingFailure)throw encodingFailure;
+            let videoFrameCallback=0;
+            const encodeVideoFrame=(mediaTime,firstFrame)=>{
+              if(encodingFailure)throw encodingFailure;
+              if(mediaTime>=range.end)return;
+              if(!drawExportFrame(output,outputContext,fitModeValue))return;
+              const mediaElapsed=Math.max(0,Math.min(range.end-range.start,mediaTime-range.start)),timestamp=Math.round((previousProgress+mediaElapsed)*1000000);
+              if(timestamp<=lastVideoTimestamp||(!firstFrame&&timestamp-lastVideoTimestamp<frameDuration*.8))return;
+              const videoFrame=new VideoFrame(output,{timestamp,duration:frameDuration});
+              try{videoEncoder.encode(videoFrame,{keyFrame:firstFrame||frameCount%(fps*2)===0});}catch(error){failEncoding(error);}finally{videoFrame.close();}
+              lastVideoTimestamp=timestamp;frameCount++;
+            };
+            await new Promise((resolve,reject)=>{
+              let frame=0,settled=false;
+              const finish=(error)=>{
+                if(settled)return;settled=true;cancelAnimationFrame(frame);if(videoFrameCallback&&video.cancelVideoFrameCallback)video.cancelVideoFrameCallback(videoFrameCallback);audioCaptureEnabled=false;video.pause();error?reject(error):resolve();
+              };
+              const captureVideoFrame=(_now,metadata)=>{
+                videoFrameCallback=0;
+                if(settled)return;
+                try{encodeVideoFrame(metadata.mediaTime,frameCount===0||Math.abs(metadata.mediaTime-range.start)<.001);}catch(error){finish(error);return;}
+                if(!settled&&video.requestVideoFrameCallback)videoFrameCallback=video.requestVideoFrameCallback(captureVideoFrame);
+              };
+              const check=()=>{
+                if(state.cancelRequested){finish(new Error("Export canceled."));return;}
+                if(encodingFailure){finish(encodingFailure);return;}
+                if(!video.requestVideoFrameCallback&&video.readyState>=2){try{encodeVideoFrame(video.currentTime,frameCount===0||Math.abs(video.currentTime-range.start)<.001);}catch(error){finish(error);return;}}
+                const pieceElapsed=Math.max(0,Math.min(range.end-range.start,video.currentTime-range.start));
+                const overall=previousProgress+pieceElapsed;
+                updateRenderProgress(.05+.85*overall/renderedDuration,`Encoding piece ${index+1} of ${ranges.length} · ${Math.round(overall/renderedDuration*100)}%`);
+                if(video.currentTime>=range.end-.025||video.ended){finish();return;}
+                frame=requestAnimationFrame(check);
+              };
+              video.play().then(()=>{
+                if(state.musicAudio){startMusicAt(range.sequenceStart||0);}
+                audioCaptureEnabled=true;
+                if(video.requestVideoFrameCallback)videoFrameCallback=video.requestVideoFrameCallback(captureVideoFrame);
+                frame=requestAnimationFrame(check);
+              }).catch(()=>finish(new Error("The browser could not play the video for MP4 export.")));
+            });
+            previousProgress+=range.end-range.start;
+          }
+          if(encodingFailure)throw encodingFailure;
+          encodeQueuedAudio(true);
+          await Promise.all([videoEncoder.flush(),audioEncoder.flush()]);
+          if(state.cancelRequested)throw new Error("Export canceled.");
+          if(encodingFailure)throw encodingFailure;
+          muxer.finalize();updateRenderProgress(.97,"Finalizing MP4 file locally…");
+          const buffer=muxer.target.buffer;if(!buffer||!buffer.byteLength)throw new Error("The MP4 encoder produced an empty file.");
+          return new Blob([buffer],{type:"video/mp4"});
+        }finally{
+          audioCaptureEnabled=false;URL.revokeObjectURL(moduleUrl);
+          if(audioNode){audioNode.port.onmessage=null;audioNode.disconnect();audioNode.port.close();}
+          if(mixedAudioSource)mixedAudioSource.disconnect();
+          if(mutedGain){mutedGain.disconnect();mutedGain=null;}
+          if(videoEncoder&&videoEncoder.state!=="closed")videoEncoder.close();
+          if(audioEncoder&&audioEncoder.state!=="closed")audioEncoder.close();
+        }
+      }
+      async function renderWebM(ranges,renderedDuration,output,outputContext,outputSize,progressLimit){
+        if(typeof MediaRecorder==="undefined"||typeof HTMLCanvasElement.prototype.captureStream!=="function")throw new Error("Local video rendering is not supported by this browser. Try a current version of Chrome or Edge.");
+        const audioTrack=await getAudioCaptureTrack(),stream=output.captureStream(Math.min(60,Math.max(1,state.frameRate))),fitMode=$("#exportFit").value;
+        stream.addTrack(audioTrack);
+        const mimeType=["video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"].find((type)=>MediaRecorder.isTypeSupported(type));
+        if(!mimeType){stream.getVideoTracks().forEach((track)=>track.stop());throw new Error("This browser cannot encode WebM video for the local MP4 fallback.");}
+        const recorder=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:getVideoBitrate(outputSize)}),chunks=[];
+        recorder.addEventListener("dataavailable",(event)=>{if(event.data.size)chunks.push(event.data);});
+        const finished=new Promise((resolve,reject)=>{recorder.addEventListener("stop",resolve,{once:true});recorder.addEventListener("error",()=>reject(new Error("The browser could not render this clip.")),{once:true});});
+        finished.catch(()=>{});
+        let animationFrame=0,completedDuration=0;
+        const paint=()=>{drawExportFrame(output,outputContext,fitMode);animationFrame=requestAnimationFrame(paint);};
+        try{
+          video.pause();video.playbackRate=1;paint();recorder.start(1000);
+          for(let index=0;index<ranges.length;index++){
+            if(state.cancelRequested)throw new Error("Export canceled.");
+            const range=ranges[index];setStatus($("#renderStatus"),`Rendering piece ${index+1} of ${ranges.length} locally…`,"");
+            if(index>0&&recorder.state==="recording")recorder.pause();
+            await activateClip(range.clipId,range.start);
+            if(index>0&&recorder.state==="paused")recorder.resume();
+            await new Promise((resolve,reject)=>{
+              let frame=0,settled=false;
+              const finish=(error)=>{if(settled)return;settled=true;cancelAnimationFrame(frame);video.pause();error?reject(error):resolve();};
+              const check=()=>{
+                if(state.cancelRequested){finish(new Error("Export canceled."));return;}
+                const elapsed=Math.max(0,Math.min(range.end-range.start,video.currentTime-range.start));
+                updateRenderProgress(Math.min(progressLimit,.05+progressLimit*(completedDuration+elapsed)/renderedDuration),`Rendering piece ${index+1} of ${ranges.length} · ${Math.round((completedDuration+elapsed)/renderedDuration*100)}%`);
+                if(video.currentTime>=range.end-.025||video.ended){finish();return;}
+                frame=requestAnimationFrame(check);
+              };
+              video.play().then(()=>{if(state.musicAudio)startMusicAt(range.sequenceStart||0);frame=requestAnimationFrame(check);}).catch(()=>finish(new Error("The browser could not play the video for export.")));
+            });
+            completedDuration+=range.end-range.start;
+          }
+          video.pause();recorder.stop();await finished;
+          const blob=new Blob(chunks,{type:mimeType});if(!blob.size)throw new Error("No video data was recorded. Try a different browser or video format.");
+          return blob;
+        }finally{
+          cancelAnimationFrame(animationFrame);
+          if(recorder.state!=="inactive")recorder.stop();
+          stream.getVideoTracks().forEach((track)=>track.stop());
+        }
+      }
+      async function renderMP4WithFFmpeg(ranges,renderedDuration,output,outputContext,outputSize){
+        const webmBlob=await renderWebM(ranges,renderedDuration,output,outputContext,outputSize,.58);
+        if(state.cancelRequested)throw new Error("Export canceled.");
+        updateRenderProgress(.62,"Loading the local MP4 compatibility encoder…");
+        let ffmpeg;
+        try{
+          const {FFmpeg}=await import("./vendor/ffmpeg/esm/index.js");
+          if(state.cancelRequested)throw new Error("Export canceled.");
+          ffmpeg=new FFmpeg();state.ffmpeg=ffmpeg;
+          ffmpeg.on("progress",({progress})=>updateRenderProgress(.62+.34*Math.max(0,Math.min(1,progress)),"Converting to MP4 on this device…"));
+          const coreURL=new URL("./vendor/ffmpeg/core/esm/ffmpeg-core.js",document.baseURI).href;
+          await ffmpeg.load({coreURL,wasmURL:coreURL.replace(/\.js(?:\?.*)?$/,".wasm")});
+          if(state.cancelRequested)throw new Error("Export canceled.");
+          await ffmpeg.writeFile("input.webm",new Uint8Array(await webmBlob.arrayBuffer()));
+          if(state.cancelRequested)throw new Error("Export canceled.");
+          const result=await ffmpeg.exec(["-i","input.webm","-map","0:v:0","-map","0:a:0?","-c:v","libx264","-preset","ultrafast","-crf","23","-pix_fmt","yuv420p","-c:a","aac","-b:a","160k","-movflags","+faststart","output.mp4"]);
+          if(result!==0)throw new Error(`FFmpeg exited with code ${result}.`);
+          if(state.cancelRequested)throw new Error("Export canceled.");
+          const data=await ffmpeg.readFile("output.mp4");
+          if(typeof data==="string"||!data.length)throw new Error("The local MP4 encoder returned an empty file.");
+          updateRenderProgress(.98,"Finalizing MP4 file locally…");
+          return new Blob([data],{type:"video/mp4"});
+        }catch(error){
+          if(state.cancelRequested||error.message==="Export canceled.")throw new Error("Export canceled.");
+          throw new Error(`Local MP4 fallback failed: ${error.message}`);
+        }finally{
+          state.ffmpeg=null;if(ffmpeg)ffmpeg.terminate();
+        }
+      }
+      async function renderRange(start,end,title){
+        if(state.busy)return;stopClipPreview();stopExportPreview(true);const ranges=getClipRanges(start,end);
+        if(!ranges.length)throw new Error("The selected source range contains no remaining video pieces.");
+        const renderedDuration=ranges.reduce((total,range)=>total+range.end-range.start,0);
+        if($("#exportAspect").value==="9:16"&&renderedDuration>60.001)throw new Error(`Short-form videos are limited to 60 seconds. This edit is ${formatTimelineSeconds(renderedDuration)} long.`);
+        const output=document.createElement("canvas"),outputContext=output.getContext("2d"),originalPlaybackRate=video.playbackRate,restoreClipId=state.activeClipId,restoreTime=video.currentTime,format=$("#exportFormat").value;
+        if(!outputContext)throw new Error("The browser could not create an export canvas.");
+        clearRenderedClipDownload();if(state.musicAudio)state.musicAudio.pause();$("#renderStatus").textContent="";state.cancelRequested=false;state.busy=true;state.exporting=true;
+        setLoaded(true);renderClipList();$("#renderClip").disabled=true;$("#topExport").disabled=true;$("#previewClip").disabled=true;$("#previewWorkspace").disabled=true;$("#exportAspect").disabled=true;$("#exportFit").disabled=true;$("#exportQuality").disabled=true;$("#exportFormat").disabled=true;$("#longFormMode").disabled=true;$("#shortFormMode").disabled=true;$("#cancelRender").disabled=false;
+        $("#closeExportDialog").disabled=true;
+        updateRenderProgress(0,"Preparing local render…");
+        try{
+          await activateClip(ranges[0].clipId,ranges[0].start);
+          video.playbackRate=1;
+          const outputSize=getExportDimensions();output.width=outputSize.width;output.height=outputSize.height;
+          if(!output.width||!output.height)throw new Error("The selected video has no decoded frame to export.");
+          let blob;
+          if(format==="mp4"){
+            const config=await getMP4WebCodecsConfig(outputSize);
+            if(config){
+              try{blob=await renderMP4WithWebCodecs(ranges,renderedDuration,output,outputContext,$("#exportFit").value,config);}
+              catch(error){
+                if(state.cancelRequested)throw error;
+                console.warn("WebCodecs MP4 encoding failed; restarting with the local FFmpeg fallback.",error);
+                setStatus($("#renderStatus"),"Browser MP4 encoding failed; restarting with the local FFmpeg compatibility encoder.","");
+                blob=await renderMP4WithFFmpeg(ranges,renderedDuration,output,outputContext,outputSize);
+              }
+            }else{
+              setStatus($("#renderStatus"),"WebCodecs H.264/AAC is unavailable; using the local FFmpeg compatibility encoder.","");
+              blob=await renderMP4WithFFmpeg(ranges,renderedDuration,output,outputContext,outputSize);
+            }
+          }else blob=await renderWebM(ranges,renderedDuration,output,outputContext,outputSize,.98);
+          if(state.cancelRequested)throw new Error("Export canceled.");
+          if(!blob.size)throw new Error("The local encoder produced an empty file.");
+          const extension=format==="mp4"?"mp4":"webm",link=$("#saveRenderedClip");
+          state.downloadUrl=URL.createObjectURL(blob);link.href=state.downloadUrl;link.download=`${title.replace(/[^\w-]+/g,"-").replace(/^-|-$/g,"").slice(0,60)||"short"}.${extension}`;link.hidden=false;link.click();
+          updateRenderProgress(1,"Render complete.");setStatus($("#renderStatus"),`Clip rendered as ${extension.toUpperCase()}. If it did not download automatically, click Save rendered clip.`,"success");
+        }finally{
+          video.playbackRate=originalPlaybackRate;video.pause();state.exporting=false;
+          if(state.musicAudio){state.musicAudio.pause();$("#toggleMusic").textContent="Play";}
+          if(restoreClipId&&getClipById(restoreClipId)){try{await activateClip(restoreClipId,restoreTime);}catch(error){setStatus($("#renderStatus"),`Export finished, but the preview could not return to its previous position: ${error.message}`,"error");}}
+          state.busy=false;state.cancelRequested=false;state.ffmpeg=null;$("#renderProgress").hidden=true;$("#cancelRender").disabled=false;$("#closeExportDialog").disabled=false;$("#exportAspect").disabled=false;$("#exportFit").disabled=false;$("#exportQuality").disabled=false;$("#exportFormat").disabled=false;$("#longFormMode").disabled=false;$("#shortFormMode").disabled=false;setLoaded(Boolean(state.clips.length));renderClipList();updateShortFormatStatus();updateAIAvailability();
+        }
+      }
+      async function exportSelectedRange(){try{const range=getClipRange(),base=state.clips.length>1?"joined-clips":(state.file&&state.file.name||"video").replace(/\.[^.]+$/,""),title=`${base}-${formatTime(range.start,false)}-${formatTime(range.end,false)}`;await renderRange(range.start,range.end,title);}catch(error){const canceled=error.message==="Export canceled.";setStatus($("#renderStatus"),canceled?"Export canceled.":error.message,canceled?"":"error");}}
+      $("#renderClip").addEventListener("click",exportSelectedRange);
+      $("#topExport").addEventListener("click",()=>{if(!$("#exportDialog").open){updateExportSummary();$("#exportDialog").showModal();requestAnimationFrame(drawExportPreviewOverlay);}});
+      $("#closeExportDialog").addEventListener("click",()=>$("#exportDialog").close());
+      $("#exportDialog").addEventListener("click",(event)=>{if(event.target===$("#exportDialog")&&!state.busy)$("#exportDialog").close();});
+      document.querySelectorAll(".rail-tab").forEach((button)=>button.addEventListener("click",()=>{
+        document.querySelectorAll(".rail-tab").forEach((tab)=>{const active=tab===button;tab.classList.toggle("active",active);tab.setAttribute("aria-selected",String(active));});
+        document.querySelectorAll(".drawer-panel").forEach((panel)=>{const active=panel.dataset.panel===button.dataset.tab;panel.hidden=!active;panel.classList.toggle("active",active);});
+      }));
+      $("#undoAction").addEventListener("click",()=>{if(!state.undoStack.length)return;state.redoStack.push(editSnapshot());restoreEditSnapshot(state.undoStack.pop());});
+      $("#redoAction").addEventListener("click",()=>{if(!state.redoStack.length)return;state.undoStack.push(editSnapshot());restoreEditSnapshot(state.redoStack.pop());});
+      $("#timelineZoom").addEventListener("input",(event)=>{state.timelineZoom=Number(event.target.value);renderTimeline();});
+      $("#snapToggle").addEventListener("click",()=>{state.snapEnabled=!state.snapEnabled;$("#snapToggle").classList.toggle("active",state.snapEnabled);$("#snapToggle").setAttribute("aria-pressed",String(state.snapEnabled));});
+      $("#rippleToggle").addEventListener("click",()=>{state.rippleEnabled=!state.rippleEnabled;$("#rippleToggle").classList.toggle("active",state.rippleEnabled);$("#rippleToggle").setAttribute("aria-pressed",String(state.rippleEnabled));$("#rippleToggle").textContent=state.rippleEnabled?"Ripple":"No ripple";$("#rippleToggle").title=state.rippleEnabled?"Ripple delete closes the gap after deleting a piece.":"Gap-preserving deletion is not supported; Delete is disabled in this mode.";$("#deleteSegment").disabled=!state.loaded||state.busy||!state.rippleEnabled;});
+      $("#sourceVolume").addEventListener("input",(event)=>{state.sourceVolume=Number(event.target.value)/100;$("#sourceVolumeValue").value=`${event.target.value}%`;if(state.audioSourceGain)state.audioSourceGain.gain.value=state.sourceVolume;else video.volume=state.sourceVolume;});
+      $("#musicVolume").addEventListener("input",(event)=>{state.musicVolume=Number(event.target.value)/100;$("#musicVolumeValue").value=`${event.target.value}%`;if(state.musicGain)state.musicGain.gain.value=state.musicVolume;if(state.musicAudio&&!state.musicSource)state.musicAudio.volume=state.musicVolume;});
+      $("#chooseMusic").addEventListener("click",()=>$("#musicFile").click());
+      $("#musicFile").addEventListener("change",(event)=>{
+        const file=event.target.files&&event.target.files[0];event.target.value="";
+        if(!file)return;if(!file.type.startsWith("audio/")){setStatus($("#audioStatus"),"Choose a supported audio file.","error");return;}
+        if(state.musicAudio){state.musicAudio.pause();state.musicAudio.removeAttribute("src");state.musicAudio.load();}
+        if(state.musicSource)state.musicSource.disconnect();if(state.musicGain)state.musicGain.disconnect();state.musicSource=null;state.musicGain=null;
+        if(state.musicUrl)URL.revokeObjectURL(state.musicUrl);
+        state.musicUrl=URL.createObjectURL(file);state.musicFile=file;state.musicAudio=new Audio(state.musicUrl);state.musicAudio.loop=true;state.musicAudio.volume=state.musicVolume;state.musicAudio.addEventListener("loadedmetadata",renderTimeline,{once:true});
+        if(state.audioContext)ensureAudioGraph();
+        $("#musicName").textContent=file.name;$("#toggleMusic").disabled=false;$("#removeMusic").disabled=false;setStatus($("#audioStatus"),"Music is local to this browser session and will be included in exports.","success");renderTimeline();
+      });
+      $("#toggleMusic").addEventListener("click",()=>{
+        if(!state.musicAudio)return;
+        if(state.musicAudio.paused){state.musicAudio.play().then(()=>{$("#toggleMusic").textContent="Pause";}).catch((error)=>setStatus($("#audioStatus"),`Music playback failed: ${error.message}`,"error"));}
+        else{state.musicAudio.pause();$("#toggleMusic").textContent="Play";}
+      });
+      $("#removeMusic").addEventListener("click",()=>{
+        if(state.musicAudio){state.musicAudio.pause();state.musicAudio.removeAttribute("src");state.musicAudio.load();}
+        if(state.musicUrl)URL.revokeObjectURL(state.musicUrl);
+        if(state.musicSource)state.musicSource.disconnect();if(state.musicGain)state.musicGain.disconnect();
+        state.musicAudio=null;state.musicFile=null;state.musicUrl=null;state.musicSource=null;state.musicGain=null;
+        $("#musicName").textContent="No music track";$("#toggleMusic").disabled=true;$("#toggleMusic").textContent="Play";$("#removeMusic").disabled=true;setStatus($("#audioStatus"),"Music track removed.","");renderTimeline();
+      });
+      ["colorBrightness","colorContrast","colorSaturation"].forEach((id)=>$(`#${id}`).addEventListener("input",applyColorAdjustments));
+      $("#resetColor").addEventListener("click",()=>{["colorBrightness","colorContrast","colorSaturation"].forEach((id)=>$(`#${id}`).value="100");applyColorAdjustments();});
+      const legacyGeminiKeyStorageName="derricks-edits-gemini-api-key";
+      const providerNames={gemini:"Google Gemini",openai:"OpenAI",anthropic:"Anthropic Claude","openai-compatible":"OpenAI-compatible provider"};
+      function getCompatibleBaseUrl(){
+        const value=$("#apiEndpoint").value.trim();let endpoint;
+        try{endpoint=new URL(value);}catch{throw new Error("Enter a valid compatible API base URL.");}
+        const localHttp=endpoint.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(endpoint.hostname);
+        if(endpoint.protocol!=="https:"&&!localHttp)throw new Error("Use HTTPS for the compatible API URL, or HTTP only for a local endpoint.");
+        if(endpoint.username||endpoint.password||endpoint.search||endpoint.hash)throw new Error("The compatible API URL cannot include credentials, a query, or a fragment.");
+        endpoint.pathname=endpoint.pathname.replace(/\/+$/,"");
+        return endpoint.toString().replace(/\/$/,"");
+      }
+      function getProviderKeyStorageName(provider){
+        if(provider==="gemini")return legacyGeminiKeyStorageName;
+        const scope=provider==="openai-compatible"?$("#apiEndpoint").value.trim().replace(/\/+$/,""):provider;
+        return `derricks-edits-api-key:${provider}:${encodeURIComponent(scope)}`;
+      }
+      function resetModelOptions(message){
+        const provider=$("#aiProvider").value;
+        $("#modelSelect").replaceChildren(new Option(message||`Load ${providerNames[provider]} models first`,""));
+      }
+      function restoreProviderSettings(){
+        const provider=$("#aiProvider").value;
+        $("#customEndpointField").hidden=provider!=="openai-compatible";
+        $("#apiKeyLabel").textContent=`${providerNames[provider]} API key`;
+        $("#apiKey").placeholder=`Paste your ${providerNames[provider]} key`;
+        $("#apiKey").value="";$("#modelId").value="";resetModelOptions();
+        try{$("#apiKey").value=localStorage.getItem(getProviderKeyStorageName(provider))||"";}
+        catch(error){setStatus($("#aiStatus"),"Browser storage is unavailable; the API key cannot be remembered here.","error");}
+        updateAIAvailability();
+      }
+      function updateAIAvailability(){
+        const provider=$("#aiProvider").value,hasEndpoint=provider!=="openai-compatible"||Boolean($("#apiEndpoint").value.trim()),model=$("#modelId").value.trim()||$("#modelSelect").value;
+        const singleClip=state.clips.length===1;
+        $("#generateShorts").disabled=!singleClip||!$("#apiKey").value.trim()||!model||!$("#prompt").value.trim()||!hasEndpoint||state.busy;
+        if(state.clips.length>1&&$("#aiStatus").textContent!=="AI suggestions work on one source clip at a time. Remove the other clips to analyze a video."){
+          setStatus($("#aiStatus"),"AI suggestions work on one source clip at a time. Remove the other clips to analyze a video.","");
+        }else if(state.clips.length<=1&&$("#aiStatus").textContent==="AI suggestions work on one source clip at a time. Remove the other clips to analyze a video.")setStatus($("#aiStatus"),state.file?"Ready for local clip suggestions.":"No video has been sent to AI.","");
+      }
+      $("#aiProvider").addEventListener("change",restoreProviderSettings);
+      $("#apiEndpoint").addEventListener("input",()=>{if($("#aiProvider").value!=="openai-compatible")return;$("#apiKey").value="";$("#modelId").value="";resetModelOptions("Load models for this endpoint");updateAIAvailability();});
+      $("#apiEndpoint").addEventListener("change",restoreProviderSettings);
+      $("#apiKey").addEventListener("input",updateAIAvailability);$("#modelId").addEventListener("input",updateAIAvailability);$("#prompt").addEventListener("input",updateAIAvailability);
+      $("#saveKey").addEventListener("click",()=>{
+        const provider=$("#aiProvider").value,key=$("#apiKey").value.trim();if(!key){setStatus($("#aiStatus"),"Enter an API key before saving it.","error");return;}
+        try{if(provider==="openai-compatible")getCompatibleBaseUrl();localStorage.setItem(getProviderKeyStorageName(provider),key);setStatus($("#aiStatus"),"API key saved in this browser on this device.","success");}
+        catch(error){setStatus($("#aiStatus"),error.message||"The browser could not save this API key.","error");}
+      });
+      $("#clearKey").addEventListener("click",()=>{
+        try{localStorage.removeItem(getProviderKeyStorageName($("#aiProvider").value));$("#apiKey").value="";updateAIAvailability();setStatus($("#aiStatus"),"Saved API key forgotten from this browser.","success");}
+        catch(error){setStatus($("#aiStatus"),"The browser could not clear saved storage. Clear this site's browser data to remove the key.","error");}
+      });
+      async function readApiResponse(response){
+        const body=await response.text();let data={},invalidJson=false;
+        try{data=body?JSON.parse(body):{};}catch{invalidJson=true;}
+        if(!response.ok){const detail=data.error&&data.error.message||data.message||body;throw new Error(detail||`Provider request failed (${response.status}).`);}
+        if(invalidJson)throw new Error("The provider returned an invalid JSON response.");
+        return data;
+      }
+      function providerHeaders(provider,key){
+        if(provider==="anthropic")return{"Content-Type":"application/json","x-api-key":key,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"};
+        return{"Content-Type":"application/json","Authorization":`Bearer ${key}`};
+      }
+      function explainProviderError(error){
+        if(error instanceof TypeError)return`${error.message} Check the provider's browser/CORS access settings and endpoint URL.`;
+        return error.message||"The provider request failed.";
+      }
+      $("#loadModels").addEventListener("click",async()=>{
+        const provider=$("#aiProvider").value,key=$("#apiKey").value.trim();if(!key){setStatus($("#aiStatus"),`Enter your ${providerNames[provider]} API key first.`,"error");return;}
+        let endpoint="";try{if(provider==="openai-compatible")endpoint=getCompatibleBaseUrl();}catch(error){setStatus($("#aiStatus"),error.message,"error");return;}
+        $("#loadModels").disabled=true;setStatus($("#aiStatus"),`Loading ${providerNames[provider]} models available to this key…`,"");
+        try{
+          let response;
+          if(provider==="gemini")response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`);
+          else if(provider==="openai")response=await fetch("https://api.openai.com/v1/models",{headers:providerHeaders(provider,key)});
+          else if(provider==="anthropic")response=await fetch("https://api.anthropic.com/v1/models?limit=1000",{headers:providerHeaders(provider,key)});
+          else response=await fetch(`${endpoint}/models`,{headers:providerHeaders(provider,key)});
+          const data=await readApiResponse(response);
+          const models=provider==="gemini"?(data.models||[]).filter((model)=>(model.supportedGenerationMethods||[]).includes("generateContent")):(data.data||[]);
+          const normalized=models.map((model)=>({id:provider==="gemini"?String(model.name||"").replace(/^models\//,""):model.id||model.name,label:model.displayName||model.display_name||model.id||model.name})).filter((model)=>model.id);
+          if(!normalized.length){resetModelOptions("No models found");throw new Error(`This ${providerNames[provider]} key returned no available models.`);}
+          const select=$("#modelSelect");select.replaceChildren();normalized.sort((a,b)=>a.label.localeCompare(b.label)).forEach((model)=>select.add(new Option(model.label,model.id)));
+          updateAIAvailability();setStatus($("#aiStatus"),`${normalized.length} ${providerNames[provider]} models available. Choose a vision-capable model and enter a prompt.`,"success");
+        }catch(error){setStatus($("#aiStatus"),explainProviderError(error),"error");}
+        finally{$("#loadModels").disabled=false;}
+      });
+      $("#modelSelect").addEventListener("change",()=>{$("#modelId").value="";updateAIAvailability();});
+      restoreProviderSettings();
+      async function uploadVideo(file,key){
+        const start=await fetch(`https://generativelanguage.googleapis.com/upload/v1beta/files?key=${encodeURIComponent(key)}`,{method:"POST",headers:{"X-Goog-Upload-Protocol":"resumable","X-Goog-Upload-Command":"start","X-Goog-Upload-Header-Content-Length":String(file.size),"X-Goog-Upload-Header-Content-Type":file.type||"video/mp4","Content-Type":"application/json"},body:JSON.stringify({file:{display_name:file.name}})});
+        if(!start.ok)await readApiResponse(start);const uploadUrl=start.headers.get("X-Goog-Upload-URL")||start.headers.get("Location");if(!uploadUrl)throw new Error("Google did not return a resumable upload URL. Check your API key and try again.");
+        const uploaded=await readApiResponse(await fetch(uploadUrl,{method:"POST",headers:{"X-Goog-Upload-Offset":"0","X-Goog-Upload-Command":"upload, finalize"},body:file}));
+        if(!uploaded.file||!uploaded.file.name||!uploaded.file.uri)throw new Error("Google did not confirm the uploaded video.");let remote=uploaded.file;
+        for(let i=0;remote.state&&remote.state!=="ACTIVE"&&i<20;i++){if(remote.state==="FAILED")throw new Error("Gemini could not process this uploaded video.");await new Promise((r)=>setTimeout(r,2000));const polled=await readApiResponse(await fetch(`https://generativelanguage.googleapis.com/v1beta/${remote.name}?key=${encodeURIComponent(key)}`));remote=polled.file||polled;}
+        if(remote.state&&remote.state!=="ACTIVE")throw new Error("Gemini is still processing the video. Try again shortly.");return remote;
+      }
+      function parseSuggestions(text,duration){
+        const clean=text.trim().replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"");let parsed;
+        try{parsed=JSON.parse(clean);}catch{throw new Error("The AI provider did not return valid JSON. Try again with a simpler prompt.");}
+        const items=Array.isArray(parsed)?parsed:parsed.shorts;if(!Array.isArray(items))throw new Error("The AI provider did not return a list of clip suggestions. Try a more specific prompt.");
+        const shorts=items.map((item)=>({title:String(item.title||"Suggested Short").slice(0,90),reason:String(item.reason||item.rationale||"").slice(0,260),start:Number(item.start),end:Number(item.end)})).filter((item)=>Number.isFinite(item.start)&&Number.isFinite(item.end)&&item.start>=0&&item.end>item.start&&item.end<=duration);
+        if(!shorts.length)throw new Error("No usable clip ranges were returned. Ask for timestamps in seconds within the video's duration.");return shorts;
+      }
+      function waitForVideoMetadata(media){
+        return new Promise((resolve,reject)=>{
+          let timeout;const cleanup=()=>{clearTimeout(timeout);media.removeEventListener("loadedmetadata",onReady);media.removeEventListener("error",onError);};
+          const finish=(error)=>{cleanup();error?reject(error):resolve();},onReady=()=>finish(),onError=()=>finish(new Error("The selected video could not be decoded for local frame sampling."));
+          media.addEventListener("loadedmetadata",onReady);media.addEventListener("error",onError);timeout=setTimeout(()=>finish(new Error("Timed out preparing the video for frame sampling.")),15000);
+          media.src=state.url;media.load();if(media.readyState>=1)finish();
+        });
+      }
+      function seekForVideoSample(media,time){
+        if(Math.abs(media.currentTime-time)<.02&&!media.seeking)return Promise.resolve();
+        return new Promise((resolve,reject)=>{
+          let timeout;const cleanup=()=>{clearTimeout(timeout);media.removeEventListener("seeked",onSeek);media.removeEventListener("error",onError);};
+          const finish=(error)=>{cleanup();error?reject(error):resolve();},onSeek=()=>finish(),onError=()=>finish(new Error("The video could not seek to a frame for AI analysis."));
+          media.addEventListener("seeked",onSeek);media.addEventListener("error",onError);timeout=setTimeout(()=>finish(new Error("Timed out seeking while sampling video frames.")),10000);
+          try{media.currentTime=time;}catch(error){finish(error);}
+        });
+      }
+      async function sampleVideoFrames(onProgress){
+        const sampler=document.createElement("video");sampler.preload="auto";sampler.muted=true;
+        try{
+          await waitForVideoMetadata(sampler);
+          const duration=sampler.duration;if(!Number.isFinite(duration)||duration<=0)throw new Error("The video duration is unavailable for frame sampling.");
+          const count=Math.min(32,Math.max(1,Math.ceil(duration/5))),size=768,scale=Math.min(1,size/Math.max(sampler.videoWidth,sampler.videoHeight));
+          const canvas=document.createElement("canvas");canvas.width=Math.max(2,Math.round(sampler.videoWidth*scale));canvas.height=Math.max(2,Math.round(sampler.videoHeight*scale));
+          const context=canvas.getContext("2d");if(!context)throw new Error("The browser could not create a frame-sampling canvas.");
+          const frames=[];
+          for(let index=0;index<count;index++){
+            const time=duration*(index+.5)/count;await seekForVideoSample(sampler,time);
+            if(sampler.readyState<2)throw new Error("A decoded video frame was not available for sampling.");
+            context.drawImage(sampler,0,0,canvas.width,canvas.height);
+            const dataUrl=canvas.toDataURL("image/jpeg",.72),separator=dataUrl.indexOf(",");
+            if(separator<0)throw new Error("The browser could not encode a sampled video frame.");
+            frames.push({time,data:dataUrl.slice(separator+1)});onProgress(index+1,count);
+          }
+          return{duration,frames};
+        }finally{sampler.pause();sampler.removeAttribute("src");sampler.load();}
+      }
+      function analysisInstruction(promptText,duration){
+        return`Analyze the video represented by up to 32 JPEG frames sampled evenly across the original footage. Frame labels give their timestamps in seconds. Audio is not included. Use only visible evidence and acknowledge that fast events between sampled frames may be missed. User request: ${promptText}\n\nSuggest standalone short-form ranges. Return only valid JSON in this shape: {"shorts":[{"title":"short title","start":12.3,"end":38.2,"reason":"why this moment fits"}]}. Times must be seconds from the beginning of the video, stay within its ${duration.toFixed(2)} second duration, and be plausible from the sampled evidence.`;
+      }
+      async function requestSampledFrameAnalysis(provider,endpoint,key,model,promptText,sampled){
+        const instruction=analysisInstruction(promptText,sampled.duration);
+        if(provider==="anthropic"){
+          const content=[{type:"text",text:instruction}];
+          sampled.frames.forEach((frame)=>{content.push({type:"text",text:`Frame at ${frame.time.toFixed(2)} seconds`},{type:"image",source:{type:"base64",media_type:"image/jpeg",data:frame.data}});});
+          const response=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:providerHeaders(provider,key),body:JSON.stringify({model,max_tokens:1200,system:"Return precise video clip suggestions using the requested JSON format.",messages:[{role:"user",content}]})});
+          const data=await readApiResponse(response);return(data.content||[]).filter((block)=>block.type==="text").map((block)=>block.text||"").join("\n");
+        }
+        const content=[{type:"text",text:instruction}];
+        sampled.frames.forEach((frame)=>{content.push({type:"text",text:`Frame at ${frame.time.toFixed(2)} seconds`},{type:"image_url",image_url:{url:`data:image/jpeg;base64,${frame.data}`}});});
+        const url=provider==="openai"?"https://api.openai.com/v1/chat/completions":`${endpoint}/chat/completions`;
+        const requestBody={model,messages:[{role:"user",content}]};requestBody[provider==="openai"?"max_completion_tokens":"max_tokens"]=1200;
+        const response=await fetch(url,{method:"POST",headers:providerHeaders(provider,key),body:JSON.stringify(requestBody)});
+        const data=await readApiResponse(response),message=data.choices&&data.choices[0]&&data.choices[0].message;
+        if(!message)throw new Error("The provider returned no chat-completion message.");
+        if(typeof message.content==="string")return message.content;
+        return Array.isArray(message.content)?message.content.map((block)=>block.text||"").join("\n"):"";
+      }
+      function setAIRequestBusy(busy){
+        ["aiProvider","apiEndpoint","apiKey","saveKey","clearKey","modelSelect","modelId","loadModels","prompt"].forEach((id)=>{$(`#${id}`).disabled=busy;});
+        $("#attachClips").disabled=busy||!state.loaded;$("#chooseVideo").disabled=busy;$("#clearSession").disabled=busy;renderClipList();
+      }
+      async function deleteRemoteFile(name,key){const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/${name}?key=${encodeURIComponent(key)}`,{method:"DELETE"});if(!response.ok)await readApiResponse(response);}
+      $("#generateShorts").addEventListener("click",async()=>{
+        const provider=$("#aiProvider").value,key=$("#apiKey").value.trim(),model=$("#modelId").value.trim()||$("#modelSelect").value,promptText=$("#prompt").value.trim();
+        if(state.clips.length>1){setStatus($("#aiStatus"),"AI suggestions work on one source clip at a time. Remove the other clips to analyze a video.","error");return;}
+        if(!state.file||!key||!model||!promptText){setStatus($("#aiStatus"),"Choose a video and model, enter your API key and prompt.","error");return;}
+        if(!Number.isFinite(video.duration)||video.duration<=0){setStatus($("#aiStatus"),"The selected video's duration is unavailable for AI analysis.","error");return;}
+        let endpoint="";if(provider==="openai-compatible"){try{endpoint=getCompatibleBaseUrl();}catch(error){setStatus($("#aiStatus"),error.message,"error");return;}}
+        const sampleCount=Math.min(32,Math.max(1,Math.ceil(video.duration/5)));
+        const confirmation=provider==="gemini"
+          ?"This uploads the full selected video to Google Gemini for AI analysis. Manual editing does not upload it. The temporary Gemini video file will be deleted after analysis. Continue?"
+          :`This samples up to ${sampleCount} frames locally, then sends those images and your prompt to ${providerNames[provider]}. The full video file and audio are not sent by this app. Your API key is sent to the provider${provider==="openai-compatible"?` at ${endpoint}`:""}. Provider charges may apply. Continue?`;
+        if(!confirm(confirmation))return;
+        state.busy=true;setAIRequestBusy(true);updateAIAvailability();let remote=null,resultError=null;
+        setStatus($("#aiStatus"),provider==="gemini"?"Uploading this video to Google Gemini…":"Sampling video frames locally…","");
+        try{
+          let text="";
+          if(provider==="gemini"){
+            remote=await uploadVideo(state.file,key);setStatus($("#aiStatus"),"Asking Gemini for clip ranges…","");
+            const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{file_data:{mime_type:remote.mimeType||state.file.type||"video/mp4",file_uri:remote.uri}},{text:`Analyze the supplied video and suggest short-form video clip ranges based on this user request: ${promptText}\n\nReturn only valid JSON in this shape: {"shorts":[{"title":"short title","start":12.3,"end":38.2,"reason":"why this moment fits"}]}. Times must be seconds from the beginning of the video, within its duration (${video.duration.toFixed(2)} seconds). Choose only moments supported by the footage; do not invent events. Keep clips suitable for a standalone short.`}]}],generationConfig:{temperature:0.2,responseMimeType:"application/json"}})});
+            const data=await readApiResponse(response);text=(data.candidates||[]).flatMap((candidate)=>candidate.content&&candidate.content.parts?candidate.content.parts:[]).map((part)=>part.text||"").join("\n");
+            if(!text)throw new Error("Gemini returned no clip suggestions. Try a different model or prompt.");
+          }else{
+            const sampled=await sampleVideoFrames((index,count)=>setStatus($("#aiStatus"),`Sampling video frames locally (${index}/${count})…`,""));
+            setStatus($("#aiStatus"),`Sending ${sampled.frames.length} sampled frames to ${providerNames[provider]}…`,"");
+            text=await requestSampledFrameAnalysis(provider,endpoint,key,model,promptText,sampled);
+            if(!text)throw new Error(`${providerNames[provider]} returned no clip suggestions.`);
+          }
+          state.shorts=parseSuggestions(text,video.duration);renderShorts();setStatus($("#aiStatus"),`${state.shorts.length} clip suggestion${state.shorts.length===1?"":"s"} ready. Review each range before rendering.`,"success");
+        }catch(error){resultError=error;setStatus($("#aiStatus"),explainProviderError(error),"error");}
+        finally{
+          if(remote&&remote.name){try{await deleteRemoteFile(remote.name,key);}catch(error){const suffix="Gemini video cleanup could not be confirmed; check your Google AI Studio files.";setStatus($("#aiStatus"),resultError?`${resultError.message} ${suffix}`:suffix,"error");}}
+          state.busy=false;setAIRequestBusy(false);updateAIAvailability();
+        }
+      });
+      function renderShorts(){
+        $("#shortList").innerHTML=state.shorts.map((x,i)=>`<article class="short-card"><div class="short-title">${safeText(x.title)}</div><div class="short-reason">${formatTime(x.start,true)}–${formatTime(x.end,true)} · ${safeText(x.reason)}</div><div class="short-actions"><button class="button" data-use="${i}" type="button">Use range</button><button class="button primary" data-render="${i}" type="button">Render locally</button></div></article>`).join("");
+        $("#shortList").querySelectorAll("[data-use]").forEach((b)=>b.addEventListener("click",()=>{const x=state.shorts[Number(b.dataset.use)],range=getSequenceRangeForSource(state.activeClipId,x.start,x.end);if(!range){setStatus($("#renderStatus"),"This suggestion no longer overlaps a piece in the edited timeline.","error");return;}$("#inPoint").value=String(Number(range.start.toFixed(3)));$("#outPoint").value=String(Number(range.end.toFixed(3)));updateTimelineSelection();updateExportSummary();seekSequenceTime(range.start);$("#renderStatus").textContent=`Range set to “${x.title}”.`;}));
+        $("#shortList").querySelectorAll("[data-render]").forEach((b)=>b.addEventListener("click",async()=>{const x=state.shorts[Number(b.dataset.render)],range=getSequenceRangeForSource(state.activeClipId,x.start,x.end);if(!range){setStatus($("#renderStatus"),"This suggestion no longer overlaps a piece in the edited timeline.","error");return;}try{await renderRange(range.start,range.end,x.title);}catch(error){setStatus($("#renderStatus"),error.message,"error");}}));
+      }
+      $("#clearSession").addEventListener("click",()=>{
+        if(!confirm("Clear the current video and all unsaved session annotations? Your saved API key will remain."))return;
+        stopClipPreview();stopExportPreview(true);state.cropOffsetX=0;video.style.transform="";
+        if(state.musicAudio){state.musicAudio.pause();state.musicAudio.removeAttribute("src");state.musicAudio.load();}
+        if(state.musicUrl)URL.revokeObjectURL(state.musicUrl);if(state.musicSource)state.musicSource.disconnect();if(state.musicGain)state.musicGain.disconnect();
+        video.pause();video.removeAttribute("src");video.load();state.clips.forEach((clip)=>URL.revokeObjectURL(clip.url));clearRenderedClipDownload();Object.assign(state,{url:null,file:null,clips:[],activeClipId:null,mediaClipId:null,sourceLoadToken:state.sourceLoadToken+1,segments:[],markers:[],notes:[],tracks:[],measurements:[],texts:[],measureStart:null,selectedAnnotation:null,shorts:[],clipPreview:null,exportPreview:null,cropOffsetX:0,cropPointer:null,exporting:false,musicAudio:null,musicFile:null,musicUrl:null,musicSource:null,musicGain:null,undoStack:[],redoStack:[]});$("#canvasMiniToolbar").hidden=true;$("#videoFile").value="";$("#attachVideoFiles").value="";$("#musicFile").value="";$("#musicName").textContent="No music track";$("#toggleMusic").disabled=true;$("#removeMusic").disabled=true;$("#seek").value="0";$("#seek").max="0";$("#inPoint").value="0";$("#outPoint").value="0";$("#overlayText").value="";$("#durationLabel").textContent=formatTimelineSeconds(0);$("#videoDimensions").textContent="No media";$("#exportDimensions").textContent="Output size follows source video";$("#projectFilename").textContent="No video loaded";$("#shortList").innerHTML='<div class="empty-list">Prompt-generated clip suggestions appear here. Rendering each suggestion is a separate local action.</div>';$("#comparePanel").classList.remove("visible");$("#renderStatus").textContent="";$("#clipStatus").textContent="";setLoaded(false);renderClipList();renderTimeline();renderNotes();renderTracks();renderTexts();drawOverlay();updateHistoryButtons();setStatus($("#aiStatus"),"No video has been sent to AI.","");
+      });
+      window.addEventListener("keydown",(e)=>{if(e.key==="Escape"&&layout.classList.contains("focus-mode")){layout.classList.remove("focus-mode");updateFullscreenButton();return;}if(e.target.matches("input,textarea,select")||!state.file)return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"){e.preventDefault();(e.shiftKey?$("#redoAction"):$("#undoAction")).click();}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="y"){e.preventDefault();$("#redoAction").click();}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="e"){e.preventDefault();$("#topExport").click();}else if(e.key==="ArrowLeft"){e.preventDefault();video.pause();seekSequenceTime(Math.max(0,getCurrentSequenceTime()-1/state.frameRate));}else if(e.key==="ArrowRight"){e.preventDefault();seekSequenceTime(Math.min(sequenceDuration(),getCurrentSequenceTime()+1/state.frameRate));}else if(e.key===" "){e.preventDefault();video.paused?video.play().catch((error)=>toast(error.message)):video.pause();}else if(e.key.toLowerCase()==="s")$("#splitClip").click();else if(e.key.toLowerCase()==="m")$("#addMarker").click();else if((e.key==="Delete"||e.key==="Backspace")&&state.selectedAnnotation)$("#deleteCanvasItem").click();});
+      renderTimeline();renderNotes();renderTracks();renderTexts();updateExportFormatLabels();updateExportDimensions();applyColorAdjustments();setLoaded(false);
+      if("serviceWorker" in navigator&&location.protocol!=="file:"){
+        navigator.serviceWorker.register("./service-worker.js").catch((error)=>console.error("Offline app cache could not register.",error));
+      }
+    })();

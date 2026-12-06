@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111312">
+  <meta name="description" content="A private, browser-based video review and editing studio.">
+  <meta name="color-scheme" content="dark">
+  <title>Derrick's Edits — Video Studio</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="header-project">
+      <div class="brand-mark" aria-hidden="true">DE</div>
+      <div class="brand-title">Derrick's Edits</div>
+      <span class="header-divider" aria-hidden="true"></span>
+      <div class="header-project-meta"><strong id="projectFilename">No video loaded</strong><span class="privacy" title="Manual review stays on this device unless you explicitly run AI analysis."><span class="privacy-dot"></span>Private by default · On-device</span></div>
+    </div>
+    <div class="header-center">
+      <div class="history-controls" role="group" aria-label="Edit history">
+        <button class="button header-tool" id="undoAction" type="button" disabled aria-label="Undo" title="Undo">↶</button>
+        <button class="button header-tool" id="redoAction" type="button" disabled aria-label="Redo" title="Redo">↷</button>
+      </div>
+      <span class="resolution-pill" id="projectResolution">— · Source</span>
+    </div>
+    <div class="top-actions"><button class="button subtle" id="clearSession" type="button">Clear session</button><button class="button primary" id="topExport" type="button" title="Open export settings [Ctrl+E]" disabled>Export</button></div>
+  </header>
+  <main class="layout" id="layout">
+    <div class="workspace">
+      <nav class="tool-rail" role="tablist" aria-label="Studio tools">
+        <button class="rail-tab active" id="tab-media" type="button" role="tab" aria-selected="true" aria-controls="panel-media" data-tab="media"><span aria-hidden="true">▧</span><small>Media</small></button>
+        <button class="rail-tab" id="tab-review" type="button" role="tab" aria-selected="false" aria-controls="panel-review" data-tab="review"><span aria-hidden="true">⌖</span><small>Review</small></button>
+        <button class="rail-tab" id="tab-text" type="button" role="tab" aria-selected="false" aria-controls="panel-text" data-tab="text"><span aria-hidden="true">T</span><small>Text</small></button>
+        <button class="rail-tab" id="tab-audio" type="button" role="tab" aria-selected="false" aria-controls="panel-audio" data-tab="audio"><span aria-hidden="true">♫</span><small>Audio</small></button>
+        <button class="rail-tab" id="tab-color" type="button" role="tab" aria-selected="false" aria-controls="panel-color" data-tab="color"><span aria-hidden="true">◐</span><small>Color</small></button>
+        <button class="rail-tab" id="tab-ai" type="button" role="tab" aria-selected="false" aria-controls="panel-ai" data-tab="ai"><span aria-hidden="true">✦</span><small>AI Shorts</small></button>
+      </nav>
+      <aside class="tool-drawer" aria-label="Active tool controls">
+        <section class="drawer-panel active" id="panel-media" role="tabpanel" aria-labelledby="tab-media" data-panel="media">
+          <div class="drawer-heading"><h2>Media</h2><span class="eyebrow">On-device</span></div>
+          <div class="upload-box" id="dropZone"><div class="upload-icon" aria-hidden="true">↥</div><div class="upload-title">Drop a video to begin</div><div class="upload-subtitle">MP4, WebM, MOV and other browser-supported formats</div><button class="button" id="chooseVideo" type="button">Choose video</button><input class="visually-hidden" id="videoFile" type="file" accept="video/*"><button class="button" id="attachClips" type="button" disabled>Attach clips</button><input class="visually-hidden" id="attachVideoFiles" type="file" accept="video/*" multiple></div>
+          <div class="file-name" id="fileName">No video loaded</div><p class="help">Your videos stay in this browser session. Attach clips to append hard cuts; reorder or remove them here.</p>
+          <div class="clip-list" id="clipList" aria-label="Attached clips" hidden></div><div class="status" id="clipStatus" role="status" aria-live="polite"></div>
+        </section>
+        <section class="drawer-panel" id="panel-review" role="tabpanel" aria-labelledby="tab-review" data-panel="review" hidden>
+          <div class="drawer-heading"><h2>Review</h2><span class="eyebrow">Manual tools</span></div>
+          <div class="tool-list" role="group" aria-label="Review tools">
+            <button class="button tool-button active" data-tool="select" type="button"><span class="tool-symbol">↖</span> Select / pan</button>
+            <button class="button tool-button" data-tool="measure" type="button"><span class="tool-symbol">↗</span> Measure distance</button>
+            <button class="button tool-button" data-tool="track" type="button"><span class="tool-symbol">◎</span> Track point</button>
+          </div>
+          <div class="track-instructions" id="toolHelp">Choose a tool, then click on the video. Measurements and track points are manual annotations; no automatic detection runs.</div>
+          <div class="drawer-subsection"><h3>Frame notes</h3><div class="field"><label for="noteInput">Note at current time</label><div class="inline"><input id="noteInput" type="text" placeholder="Describe this moment…" maxlength="160"><button class="button" id="saveNote" type="button" disabled>Add</button></div></div><div class="note-list" id="noteList"><div class="empty-list">No notes yet.</div></div></div>
+          <div class="drawer-subsection"><h3>Track points</h3><div class="track-list" id="trackList"><div class="empty-list">Select Track point, then click a subject in the frame.</div></div></div>
+        </section>
+        <section class="drawer-panel" id="panel-text" role="tabpanel" aria-labelledby="tab-text" data-panel="text" hidden>
+          <div class="drawer-heading"><h2>Captions &amp; text</h2><span class="eyebrow">Manual · local</span></div>
+          <div class="field"><label for="overlayText">Text to show at playhead</label><input id="overlayText" type="text" maxlength="180" placeholder="Type a caption or title…"></div>
+          <div class="inline text-controls">
+            <div class="field"><label for="overlayKind">Style</label><select id="overlayKind"><option value="caption">Caption</option><option value="title">On-screen text</option></select></div>
+            <div class="field"><label for="overlayDuration">Duration (sec)</label><input id="overlayDuration" type="number" min="0.5" max="3600" step="0.5" value="3"></div>
+          </div>
+          <div class="inline text-controls">
+            <div class="field"><label for="overlaySize">Caption size</label><select id="overlaySize"><option value="small">Small</option><option value="medium" selected>Medium</option><option value="large">Large</option></select></div>
+            <div class="field"><label for="overlayPosition">Placement</label><select id="overlayPosition"><option value="auto" selected>Auto</option><option value="top">Top</option><option value="center">Center</option><option value="bottom">Bottom</option></select></div>
+          </div>
+          <button class="button primary" id="addOverlayText" type="button" disabled style="width:100%;margin-top:10px">＋ Add at playhead</button>
+          <p class="help">Text is burned into local exports. Auto places captions at the bottom and titles near the top.</p>
+          <div class="text-list" id="textList"><div class="empty-list">No captions or text yet.</div></div>
+        </section>
+        <section class="drawer-panel" id="panel-audio" role="tabpanel" aria-labelledby="tab-audio" data-panel="audio" hidden>
+          <div class="drawer-heading"><h2>Audio</h2><span class="eyebrow">Local mix</span></div>
+          <div class="field"><label for="sourceVolume">Source volume <output id="sourceVolumeValue">100%</output></label><input id="sourceVolume" type="range" min="0" max="100" value="100" disabled></div>
+          <div class="drawer-subsection"><h3>Music track</h3><p class="help">Add an audio file to layer music over the source audio. It stays on this device and is included in exports.</p><input class="visually-hidden" id="musicFile" type="file" accept="audio/*"><div class="inline music-actions"><button class="button" id="chooseMusic" type="button">＋ Add music</button><button class="button" id="toggleMusic" type="button" disabled>Play</button><button class="button subtle danger" id="removeMusic" type="button" disabled>Remove</button></div><div class="file-name" id="musicName">No music track</div><div class="field"><label for="musicVolume">Music volume <output id="musicVolumeValue">50%</output></label><input id="musicVolume" type="range" min="0" max="100" value="50" disabled></div><div class="status" id="audioStatus" role="status" aria-live="polite"></div></div>
+        </section>
+        <section class="drawer-panel" id="panel-color" role="tabpanel" aria-labelledby="tab-color" data-panel="color" hidden>
+          <div class="drawer-heading"><h2>Color</h2><span class="eyebrow">Preview &amp; export</span></div>
+          <p class="help">Adjustments are applied to the preview and burned into the rendered video.</p>
+          <div class="field"><label for="colorBrightness">Brightness <output id="colorBrightnessValue">100%</output></label><input id="colorBrightness" type="range" min="50" max="150" value="100"></div>
+          <div class="field"><label for="colorContrast">Contrast <output id="colorContrastValue">100%</output></label><input id="colorContrast" type="range" min="50" max="150" value="100"></div>
+          <div class="field"><label for="colorSaturation">Saturation <output id="colorSaturationValue">100%</output></label><input id="colorSaturation" type="range" min="0" max="200" value="100"></div>
+          <button class="button" id="resetColor" type="button" style="width:100%;margin-top:14px">Reset adjustments</button>
+        </section>
+        <section class="drawer-panel" id="panel-ai" role="tabpanel" aria-labelledby="tab-ai" data-panel="ai" hidden>
+          <div class="drawer-heading"><h2>Prompt to Shorts</h2><span class="eyebrow">Optional AI</span></div>
+          <div class="privacy-note ai-warning">Manual editing stays on this device. AI runs only after you click Generate Shorts and confirm. Gemini receives the selected source video; other providers receive sampled frames and your prompt.</div>
+          <div class="field"><label for="aiProvider">AI provider</label><select id="aiProvider"><option value="gemini">Google Gemini</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic Claude</option><option value="openai-compatible">Other OpenAI-compatible API</option></select></div>
+          <div class="field" id="customEndpointField" hidden><label for="apiEndpoint">Compatible API base URL</label><input id="apiEndpoint" type="url" autocomplete="url" placeholder="https://api.example.com/v1"><p class="help">Use the provider's OpenAI-compatible API base URL.</p></div>
+          <div class="field"><label for="apiKey" id="apiKeyLabel">Gemini API key</label><input id="apiKey" type="password" autocomplete="off" placeholder="Paste your Gemini key"><div class="inline"><button class="button" id="saveKey" type="button">Save on this device</button><button class="button subtle danger" id="clearKey" type="button">Forget key</button></div><p class="help" id="apiKeyHelp">Stored only if you choose to save it. Provider browser/CORS support may vary.</p></div>
+          <div class="field"><label for="modelSelect">Model available to your key</label><div class="inline"><select id="modelSelect" aria-label="AI model"><option value="">Load models first</option></select><button class="button" id="loadModels" type="button">Load</button></div><p class="help">Choose a model that supports video input or image input.</p></div>
+          <div class="field"><label for="modelId">Manual model ID (optional)</label><input id="modelId" type="text" autocomplete="off" placeholder="Use if the provider does not list models"></div>
+          <div class="field"><label for="prompt">How should the Shorts feel?</label><textarea id="prompt" placeholder="Find energetic moments with a clear payoff."></textarea></div>
+          <button class="button primary" id="generateShorts" type="button" style="width:100%" disabled>✦ Generate Shorts</button>
+          <div class="status" id="aiStatus" role="status">No video has been sent to AI.</div>
+          <div class="short-list" id="shortList"><div class="empty-list">Prompt-generated clip suggestions appear here.</div></div>
+        </section>
+      </aside>
+      <section class="main-column" aria-label="Video player and canvas">
+        <section class="panel stage-panel">
+          <div class="stage-header"><div class="clip-title" id="stageTitle">Review workspace</div><div class="stage-header-tools"><div class="eyebrow" id="videoDimensions">No media</div><button class="button" id="compareButton" type="button" disabled aria-pressed="false">▣ Compare</button><button class="button" id="fullscreenToggle" type="button" aria-label="Expand editing workspace to fullscreen">⛶</button></div></div>
+          <div class="stage-wrap" id="stageWrap">
+            <video id="video" playsinline preload="metadata"></video><canvas id="overlay" aria-label="Video annotation overlay"></canvas>
+            <div class="empty-state" id="emptyState"><div class="upload-icon" aria-hidden="true">▶</div><strong>Bring your footage into focus</strong><span>Review any kind of video frame by frame, mark moments, compare frames and shape a cut.</span></div>
+            <div class="canvas-mini-toolbar" id="canvasMiniToolbar" role="toolbar" aria-label="Selected canvas item" hidden>
+              <span class="mini-toolbar-label" id="miniToolbarLabel">Selected item</span>
+              <div class="mini-toolbar-controls" id="miniTextControls">
+                <label for="miniTextSize">Size</label><select id="miniTextSize"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select>
+                <label for="miniTextPosition">Place</label><select id="miniTextPosition"><option value="auto">Auto</option><option value="top">Top</option><option value="center">Center</option><option value="bottom">Bottom</option></select>
+              </div>
+              <div class="mini-toolbar-controls" id="miniTrackControls" hidden>
+                <label for="miniTrackX">X</label><input id="miniTrackX" type="number" min="0" max="1" step="0.01" aria-label="Track point horizontal position">
+                <label for="miniTrackY">Y</label><input id="miniTrackY" type="number" min="0" max="1" step="0.01" aria-label="Track point vertical position">
+              </div>
+              <button class="mini-toolbar-delete" id="deleteCanvasItem" type="button" title="Delete selected item">Delete</button>
+              <button class="mini-toolbar-close" id="closeCanvasToolbar" type="button" aria-label="Close selection toolbar">×</button>
+            </div>
+          </div>
+          <div class="transport">
+            <div class="control-row"><button class="button icon-button" id="stepBack" type="button" aria-label="Previous frame" title="Previous frame [←]" disabled>◀|</button><button class="button icon-button play-button" id="playPause" type="button" aria-label="Play or pause" title="Play or pause [Space]" disabled>▶</button><button class="button icon-button" id="stepForward" type="button" aria-label="Next frame" title="Next frame [→]" disabled>|▶</button><select id="playbackRate" aria-label="Playback speed" disabled><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select><select id="frameRate" aria-label="Source frame rate for frame stepping" title="Choose the source video's frame rate" disabled><option value="23.976">24 fps</option><option value="25">25 fps</option><option value="29.97">29.97 fps</option><option value="30" selected>30 fps</option><option value="50">50 fps</option><option value="59.94">60 fps</option></select></div>
+            <div class="control-row"><div class="time-readout" id="timeReadout">00:00:00.000</div></div>
+          </div>
+          <div class="framing-toolbar" aria-label="Preview framing controls">
+            <span class="framing-label">Frame</span>
+            <div class="aspect-switcher" role="group" aria-label="Preview and export aspect ratio">
+              <button class="aspect-button" type="button" data-aspect="16:9" aria-pressed="false">16:9</button>
+              <button class="aspect-button" type="button" data-aspect="9:16" aria-pressed="false">9:16</button>
+              <button class="aspect-button" type="button" data-aspect="1:1" aria-pressed="false">1:1</button>
+              <button class="aspect-button" type="button" data-aspect="4:3" aria-pressed="false">4:3</button>
+            </div>
+            <label class="safe-zone-control" id="safeZoneControl" hidden><input id="safeZoneToggle" type="checkbox" checked> Social Safe Zone</label>
+            <span class="framing-help" id="framingHelp">Choose an aspect ratio to preview the export frame.</span>
+            <button class="button workspace-preview-toggle" id="workspacePreviewToggle" type="button" hidden>Stop range preview</button>
+          </div>
+        </section>
+        <section class="panel compare-panel" id="comparePanel">
+          <div class="section-heading"><h2 class="section-title">Frame comparison</h2><button class="text-button" id="closeCompare" type="button">Close</button></div>
+          <div class="compare-frame"><figure><canvas id="savedFrame"></canvas><figcaption>Saved reference frame</figcaption></figure><figure><canvas id="currentFrame"></canvas><figcaption>Current frame</figcaption></figure></div>
+        </section>
+      </section>
+    </div>
+    <section class="panel timeline-panel" aria-label="Editing timeline">
+      <div class="timeline-toolbar">
+        <div class="timeline-toolbar-left"><strong>Timeline</strong><span class="eyebrow" id="durationLabel">0s</span></div>
+        <div class="timeline-tools">
+          <button class="button" id="splitClip" type="button" disabled title="Split the video at the playhead [S]">✂ Split</button>
+          <button class="button danger" id="deleteSegment" type="button" disabled title="Delete the piece at the playhead and close the gap">Delete</button>
+          <button class="button toggle-button active" id="rippleToggle" type="button" aria-pressed="true" title="Ripple delete closes the gap after deleting a piece">Ripple</button>
+          <button class="button" id="addMarker" type="button" disabled title="Add a marker at the playhead [M]">＋ Marker</button>
+          <label class="zoom-control" for="timelineZoom"><span>−</span><input id="timelineZoom" type="range" min="1" max="4" step="0.25" value="1" aria-label="Timeline zoom"><span>＋</span><output id="timelineZoomValue">1×</output></label>
+          <button class="button toggle-button active" id="snapToggle" type="button" aria-pressed="true" title="Snap timeline seeks to the nearest edit or marker">Snap</button>
+        </div>
+      </div>
+      <div class="range-row"><label class="visually-hidden" for="seek">Seek video</label><input id="seek" type="range" min="0" max="0" step="0.001" value="0" aria-label="Video timeline" disabled></div>
+      <div class="timeline-viewport" id="timelineViewport">
+        <div class="timeline-content" id="timelineContent">
+          <div class="timeline-ruler" id="timeRuler" aria-hidden="true"></div>
+          <div class="timeline-row"><span class="track-label">Text</span><div class="timeline-lane text-lane" id="textLane" aria-label="Caption and text overlays"></div></div>
+          <div class="timeline-row"><span class="track-label">Video</span><div class="timeline-track" id="timelineTrack" aria-label="Video edit timeline"><div class="timeline-segments" id="timelineSegments"></div><div class="timeline-selection" id="timelineSelection" hidden></div><div class="timeline-playhead" id="timelinePlayhead"></div></div></div>
+          <div class="timeline-row"><span class="track-label">Audio</span><div class="timeline-lane audio-lane" id="audioLane" aria-label="Music track"></div></div>
+          <div class="timeline-row"><span class="track-label">Markers</span><div class="timeline-lane" id="markerLane" aria-label="Markers and tracked points"></div></div>
+        </div>
+      </div>
+      <div class="timeline-footer"><span class="help">Click to seek · Space play/pause · S split · M marker · ←/→ frame step</span><div class="marker-list" id="markerList"><div class="empty-list">Markers you add will appear here.</div></div></div>
+    </section>
+  </main>
+  <dialog class="export-dialog" id="exportDialog" aria-labelledby="exportDialogTitle">
+    <div class="export-dialog-header"><div><span class="eyebrow">Render locally</span><h2 id="exportDialogTitle">Export video</h2></div><button class="button" id="closeExportDialog" type="button" aria-label="Close export settings">×</button></div>
+    <div class="export-dialog-body">
+      <div class="export-settings-column">
+        <div class="video-format-switch" role="group" aria-label="Video format"><button class="button format-button" id="longFormMode" type="button" aria-pressed="false"><span class="format-icon format-icon-wide" aria-hidden="true"></span><span><strong>Long-form</strong><small>16:9 · standard video</small></span></button><button class="button format-button" id="shortFormMode" type="button" aria-pressed="false"><span class="format-icon format-icon-tall" aria-hidden="true"></span><span><strong>Short-form</strong><small>9:16 · up to 60 seconds</small></span></button></div>
+        <div class="format-notice" id="formatNotice" role="status" aria-live="polite">Choose a format or keep a custom export frame.</div>
+        <div class="inline"><div class="field" style="flex:1"><label for="inPoint">In (seconds)</label><input class="range-input" id="inPoint" type="text" inputmode="decimal" value="0" aria-label="Clip start time in seconds"></div><div class="field" style="flex:1"><label for="outPoint">Out (seconds)</label><input class="range-input" id="outPoint" type="text" inputmode="decimal" value="0" aria-label="Clip end time in seconds"></div></div>
+        <div class="inline export-point-actions"><button class="button" id="setIn" type="button" disabled>Set in here</button><button class="button" id="setOut" type="button" disabled>Set out here</button></div>
+        <div class="inline export-settings"><div class="field"><label for="exportAspect">Export frame</label><select id="exportAspect"><option value="source">Original aspect</option><option value="16:9">16:9</option><option value="9:16">9:16</option><option value="1:1">1:1</option><option value="4:3">4:3</option><option value="21:9">21:9</option></select></div><div class="field"><label for="exportFit">Framing</label><select id="exportFit"><option value="fit">Fit · show full frame</option><option value="fill">Fill · crop edges</option></select></div></div>
+        <div class="inline export-settings"><div class="field"><label for="exportFormat">Format</label><select id="exportFormat"><option value="mp4" selected>MP4 · Universal</option><option value="webm">WebM · Fast</option></select></div><div class="field"><label for="exportQuality">Video quality</label><select id="exportQuality"><option value="source">Source resolution</option><option value="720">720p · HD</option><option value="1080">1080p · Full HD</option><option value="1440">1440p · QHD</option><option value="2160">2160p · 4K</option></select></div></div>
+        <div class="eyebrow export-dimensions" id="exportDimensions">Output size follows source video</div>
+        <p class="help">MP4 uses on-device H.264/AAC encoding. WebM is faster. Fit preserves the full frame; Fill crops edges. High-resolution exports may require substantial browser memory.</p>
+        <div class="clip-actions"><button class="button" id="previewClip" type="button" aria-pressed="false" disabled>Preview selected edit</button><button class="button" id="previewWorkspace" type="button" disabled>Review in workspace</button><button class="button primary" id="renderClip" type="button" disabled>Export MP4</button></div>
+        <div class="status" id="renderStatus" role="status" aria-live="polite"></div>
+        <div class="render-progress" id="renderProgress" hidden><div class="render-progress-top"><span id="renderProgressLabel">Preparing local render…</span><button class="button subtle danger" id="cancelRender" type="button">Cancel</button></div><progress id="renderProgressBar" max="1" value="0" aria-label="Video export progress"></progress></div>
+        <a class="button primary save-export" id="saveRenderedClip" href="#" hidden>Save rendered clip</a>
+      </div>
+      <aside class="export-preview-column">
+        <section class="export-summary-card" aria-live="polite" aria-label="Export summary">
+          <div class="export-preview-heading"><h3>Export summary</h3><span class="local-pill">On-device</span></div>
+          <dl class="export-summary-grid">
+            <div><dt>Estimated file size</dt><dd id="exportEstimate">—</dd></div>
+            <div><dt>Total duration</dt><dd id="exportDuration">—</dd></div>
+            <div><dt>Resolution</dt><dd id="exportResolution">—</dd></div>
+            <div><dt>Format</dt><dd id="exportSummaryFormat">MP4</dd></div>
+            <div class="summary-range"><dt>In / Out</dt><dd id="exportSummaryRange">—</dd></div>
+          </dl>
+          <p class="summary-estimate-note">File size is an estimate; actual encoding can vary.</p>
+        </section>
+        <section class="export-preview-card" aria-label="Selected edit preview">
+          <div class="export-preview-heading"><h3>Preview selected edit</h3><span class="eyebrow">Local playback</span></div>
+          <div class="export-preview-viewport" id="exportPreviewViewport">
+            <video class="export-preview-media" id="exportPreviewVideo" controls playsinline preload="metadata" aria-label="Preview of selected export"></video>
+            <canvas class="export-preview-overlay" id="exportPreviewOverlay" aria-hidden="true"></canvas>
+            <div class="export-preview-placeholder" id="exportPreviewPlaceholder">Choose “Preview selected edit” to play the selected In/Out range.</div>
+          </div>
+          <p class="help">The preview follows the selected cuts, framing, captions and text. Playback stays on this device.</p>
+        </section>
+      </aside>
+    </div>
+  </dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script src="./vendor/mp4-muxer.js" defer></script>
+  <script src="./app.js" defer></script>
+</body>
+</html>
