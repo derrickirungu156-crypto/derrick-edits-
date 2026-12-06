@@ -222,9 +222,9 @@
       }
       function drawOverlayItems(target,content,scale,frame,fitMode,showSelection=false,clipId=state.activeClipId,currentTime=video.currentTime,sourceWidth=video.videoWidth,sourceHeight=video.videoHeight){
         const {left,top,width,height}=content;
-        const point=(x,y,label,color,selected)=>{const px=left+x*width,py=top+y*height;target.beginPath();target.arc(px,py,(selected?10:7)*scale,0,Math.PI*2);target.fillStyle=color;target.fill();target.strokeStyle=selected?"#3b82f6":"#0b0c0e";target.lineWidth=(selected?3:2)*scale;target.stroke();if(label){target.fillStyle="#fff";target.font=`${11*scale}px system-ui`;target.textAlign="left";target.textBaseline="alphabetic";target.fillText(label,px+10*scale,py-8*scale);}};
-        state.tracks.filter((p)=>p.clipId===clipId&&Math.abs(p.time-currentTime)<=.5/state.frameRate).forEach((p,i)=>point(p.x,p.y,`T${i+1}`,"#60a5fa",Boolean(showSelection&&state.selectedAnnotation&&state.selectedAnnotation.type==="track"&&state.selectedAnnotation.id===p.id)));
-        state.measurements.filter((m)=>m.clipId===clipId&&Math.abs(m.time-currentTime)<=.5/state.frameRate).forEach((m)=>{target.beginPath();target.moveTo(left+m.x1*width,top+m.y1*height);target.lineTo(left+m.x2*width,top+m.y2*height);target.strokeStyle="#c9f36a";target.lineWidth=2*scale;target.stroke();point(m.x1,m.y1,"","#c9f36a");point(m.x2,m.y2,`${Math.round(Math.hypot((m.x2-m.x1)*sourceWidth,(m.y2-m.y1)*sourceHeight))} px`,"#c9f36a");});
+        const point=(x,y,label,color,selected)=>{const px=left+x*width,py=top+y*height;target.beginPath();target.arc(px,py,(selected?10:7)*scale,0,Math.PI*2);target.fillStyle=color;target.fill();target.strokeStyle=selected?"#e8a93a":"#0d0e0d";target.lineWidth=(selected?3:2)*scale;target.stroke();if(label){target.fillStyle="#fff";target.font=`${11*scale}px system-ui`;target.textAlign="left";target.textBaseline="alphabetic";target.fillText(label,px+10*scale,py-8*scale);}};
+        state.tracks.filter((p)=>p.clipId===clipId&&Math.abs(p.time-currentTime)<=.5/state.frameRate).forEach((p,i)=>point(p.x,p.y,`T${i+1}`,"#f2c065",Boolean(showSelection&&state.selectedAnnotation&&state.selectedAnnotation.type==="track"&&state.selectedAnnotation.id===p.id)));
+        state.measurements.filter((m)=>m.clipId===clipId&&Math.abs(m.time-currentTime)<=.5/state.frameRate).forEach((m)=>{target.beginPath();target.moveTo(left+m.x1*width,top+m.y1*height);target.lineTo(left+m.x2*width,top+m.y2*height);target.strokeStyle="#e8a93a";target.lineWidth=2*scale;target.stroke();point(m.x1,m.y1,"","#e8a93a");point(m.x2,m.y2,`${Math.round(Math.hypot((m.x2-m.x1)*sourceWidth,(m.y2-m.y1)*sourceHeight))} px`,"#e8a93a");});
         state.texts.filter((item)=>item.clipId===clipId&&currentTime>=item.start&&currentTime<item.end).forEach((item)=>{
           const textHeight=fitMode==="fill"?frame.height:height,sizeFactor=overlaySizeFactors[item.size]||1,baseSize=Math.max(18*scale,Math.min(64*scale,textHeight*(item.kind==="caption" ? .045 : .065))),fontSize=baseSize*sizeFactor,maxWidth=Math.min(width*.86,frame.width*.86),centerX=frame.left+frame.width/2;
           target.font=`700 ${fontSize}px system-ui`;target.textAlign="center";target.textBaseline="middle";
@@ -236,7 +236,7 @@
           const placement=item.position&&item.position!=="auto"?item.position:item.kind==="caption"?"bottom":"top",margin=referenceHeight*.055;
           const boxX=centerX-boxWidth/2,boxY=placement==="top"?textTop+margin:placement==="center"?textTop+(textBottom-textTop-boxHeight)/2:textBottom-boxHeight-margin;
           target.fillStyle="rgba(0,0,0,.72)";target.fillRect(boxX,boxY,boxWidth,boxHeight);
-          if(showSelection&&state.selectedAnnotation&&state.selectedAnnotation.type==="text"&&state.selectedAnnotation.id===item.id){target.strokeStyle="#3b82f6";target.lineWidth=2*scale;target.strokeRect(boxX,boxY,boxWidth,boxHeight);}
+          if(showSelection&&state.selectedAnnotation&&state.selectedAnnotation.type==="text"&&state.selectedAnnotation.id===item.id){target.strokeStyle="#e8a93a";target.lineWidth=2*scale;target.strokeRect(boxX,boxY,boxWidth,boxHeight);}
           target.fillStyle="#fff";
           lines.forEach((text,index)=>target.fillText(text,centerX,boxY+fontSize*.3+lineHeight*(index+.5),maxWidth));
         });
@@ -279,7 +279,7 @@
         target.strokeStyle="#dbeafe";target.lineWidth=1.5;target.setLineDash([6,4]);target.strokeRect(left,top,guide.width,guide.height);target.setLineDash([]);
         if($("#exportFit").value==="fill"){
           const handleSize=8,handles=[[left,top],[left+guide.width,top],[left,top+guide.height],[left+guide.width,top+guide.height]];
-          target.fillStyle="#0b0c0e";target.strokeStyle="#60a5fa";target.lineWidth=2;
+          target.fillStyle="#0d0e0d";target.strokeStyle="#f2c065";target.lineWidth=2;
           handles.forEach(([x,y])=>{target.fillRect(x-handleSize/2,y-handleSize/2,handleSize,handleSize);target.strokeRect(x-handleSize/2,y-handleSize/2,handleSize,handleSize);});
         }
         if($("#exportAspect").value==="9:16"&&$("#safeZoneToggle").checked){
