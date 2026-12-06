@@ -1,9 +1,10 @@
-const CACHE_NAME = "derricks-edits-shell-v34";
+const CACHE_NAME = "derricks-edits-shell-v35";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
+  "./timeline.js",
   "./vendor/mp4-muxer.js",
   "./manifest.webmanifest",
   "./favicon.svg"

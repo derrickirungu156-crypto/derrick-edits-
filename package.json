@@ -2,6 +2,9 @@
   "name": "derricks-edits",
   "private": true,
   "scripts": {
+    "start": "node scripts/serve.mjs",
+    "test": "node --test",
+    "check": "node --check app.js && node --check timeline.js && node --check service-worker.js",
     "build:encoders": "node scripts/copy-encoder-assets.mjs"
   },
   "dependencies": {

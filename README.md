@@ -14,17 +14,19 @@ Use **Long-form** to select a 16:9 widescreen export, or **Short-form** for vert
 
 Optional clip suggestions support Google Gemini, OpenAI, Anthropic Claude, and OpenAI-compatible Chat Completions API endpoints. AI suggestions currently analyze one source clip at a time; remove other clips before running analysis. Load models using a provider-specific API key; for compatible providers, enter the API base URL. If a provider cannot list models, enter its model ID manually. Gemini receives the selected source video after confirmation. Other providers receive up to 32 JPEG frames sampled locally from that source clip, plus the prompt, only after confirmation; audio and the full video file are not sent by the app. The browser sends the key and request directly to that provider or endpoint; browser/CORS support and model vision capabilities vary. Keys remain in memory unless you choose to save them in this browser's local storage.
 
-The Long-form/Short-form workflow is adapted from [VAR Studio](https://github.com/derrickirungu156-crypto/var-studios), while preserving Project 1's existing editor features.
+The Long-form/Short-form workflow is adapted from [VAR Studio](https://github.com/derrickirungu156-crypto/var-studios), while preserving the original editor's features.
 
 ## Run locally
 
-From PowerShell in this folder, install and build the local encoder assets before serving or deploying:
+From a terminal in this folder (Windows, macOS or Linux), install and build the local encoder assets before serving or deploying:
 
-```powershell
+```sh
 npm install
 npm run build:encoders
-.\serve.ps1
+npm start
 ```
+
+`npm start` runs `scripts/serve.mjs`, a dependency-free static server with HTTP Range support (so large videos can seek). Set `PORT` to change the port. The old Windows-only `serve.ps1` still works.
 
 Open [http://127.0.0.1:4173/](http://127.0.0.1:4173/). Serving over localhost enables the offline app shell and browser APIs that are restricted on `file://` pages.
 
@@ -37,8 +39,10 @@ Open [http://127.0.0.1:4173/](http://127.0.0.1:4173/). Serving over localhost en
 - `scripts/` — script that copies/builds the pinned local encoder assets
 - `service-worker.js` — caches the app shell and encoder assets after they are first requested; imported videos and AI requests are not cached
 - `manifest.webmanifest` and `favicon.svg` — install metadata and app icon
-- `serve.ps1` — small local static server
+- `timeline.js` — pure timeline maths (sequence/source time mapping), shared by the app and the unit tests
+- `scripts/serve.mjs` — cross-platform local static server (`npm start`); `serve.ps1` is the older Windows-only equivalent
+- `test/` — unit tests (`npm test`); CI runs them with a syntax check on every push and pull request
 
-Encoder dependencies are pinned in `package.json`; generated runtime files are served locally and do not send video to a server. The FFmpeg WASM core is GPL-2.0-or-later; its license and source reference are recorded in `vendor/THIRD_PARTY_NOTICES.txt`. Preserve the notices and ensure source availability when distributing the fallback runtime. Manual video work stays in the browser. AI requests go directly from the browser to the selected provider only when you explicitly run and confirm analysis. The API key is stored in this browser's local storage only if you choose to save it.
+Encoder dependencies are pinned in `package.json`; generated runtime files are served locally and do not send video to a server. The FFmpeg WASM core is GPL-2.0-or-later; its license and source reference are recorded in `THIRD_PARTY_NOTICES.txt`. Preserve the notices and ensure source availability when distributing the fallback runtime. Manual video work stays in the browser. AI requests go directly from the browser to the selected provider only when you explicitly run and confirm analysis. The API key is stored in this browser's local storage only if you choose to save it.
 
 For production, run the two setup commands above and deploy the resulting static files to an HTTPS host. Bump `CACHE_NAME` in `service-worker.js` when publishing changes so installed clients receive a fresh app shell.

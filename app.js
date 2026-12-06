@@ -59,8 +59,9 @@
         $("#renderProgressLabel").textContent=message;
         $("#renderProgress").hidden=false;
       }
-      function getVideoBitrate(size){return Math.max(1500000,Math.min(50000000,Math.round(size.width*size.height*.12*Math.min(60,state.frameRate))));}
-      function sequenceDuration(){return state.segments.reduce((total,segment)=>total+segment.end-segment.start,0);}
+      function getExportFps(){const choice=$("#exportFps")?$("#exportFps").value:"source",value=choice==="source"?state.frameRate:Number(choice);return Math.min(60,Math.max(1,Number.isFinite(value)?value:30));}
+      function getVideoBitrate(size){return Math.max(1500000,Math.min(50000000,Math.round(size.width*size.height*.12*getExportFps())));}
+      function sequenceDuration(){return TimelineMath.sequenceDuration(state.segments);}
       function getClipById(clipId){return state.clips.find((clip)=>clip.id===clipId);}
       function getActiveClip(){return getClipById(state.activeClipId);}
       function getSelectedRenderDuration(){
@@ -90,15 +91,20 @@
         updateExportSummary();
         return tooLong;
       }
-      function sourceToSequenceTime(sourceTime,clipId=state.activeClipId){
-        let elapsed=0;
-        for(const segment of state.segments){if(segment.clipId===clipId){if(sourceTime>=segment.start&&sourceTime<segment.end)return elapsed+sourceTime-segment.start;if(sourceTime===segment.end)return elapsed+segment.end-segment.start;}elapsed+=segment.end-segment.start;}
-        return null;
-      }
-      function editSnapshot(){return{segments:state.segments.map((item)=>({...item})),markers:state.markers.map((item)=>({...item})),notes:state.notes.map((item)=>({...item})),tracks:state.tracks.map((item)=>({...item})),measurements:state.measurements.map((item)=>({...item})),texts:state.texts.map((item)=>({...item})),inPoint:$("#inPoint").value,outPoint:$("#outPoint").value};}
+      function sourceToSequenceTime(sourceTime,clipId=state.activeClipId){return TimelineMath.sourceToSequenceTime(state.segments,sourceTime,clipId);}
+      function editSnapshot(){return{clipOrder:state.clips.map((clip)=>clip.id),segments:state.segments.map((item)=>({...item})),markers:state.markers.map((item)=>({...item})),notes:state.notes.map((item)=>({...item})),tracks:state.tracks.map((item)=>({...item})),measurements:state.measurements.map((item)=>({...item})),texts:state.texts.map((item)=>({...item})),inPoint:$("#inPoint").value,outPoint:$("#outPoint").value};}
       function updateHistoryButtons(){$("#undoAction").disabled=!state.undoStack.length||state.busy;$("#redoAction").disabled=!state.redoStack.length||state.busy;}
       function saveEditHistory(){state.undoStack.push(editSnapshot());if(state.undoStack.length>50)state.undoStack.shift();state.redoStack=[];updateHistoryButtons();}
-      function restoreEditSnapshot(snapshot){Object.assign(state,{segments:snapshot.segments.map((item)=>({...item})),markers:snapshot.markers.map((item)=>({...item})),notes:snapshot.notes.map((item)=>({...item})),tracks:snapshot.tracks.map((item)=>({...item})),measurements:snapshot.measurements.map((item)=>({...item})),texts:snapshot.texts.map((item)=>({...item}))});$("#inPoint").value=snapshot.inPoint;$("#outPoint").value=snapshot.outPoint;adjustTimelineRange();renderTimeline();renderNotes();renderTracks();renderTexts();drawOverlay();updateHistoryButtons();}
+      function restoreClipStructure(snapshot){
+        const ids=new Set(state.clips.map((clip)=>clip.id));
+        if(Array.isArray(snapshot.clipOrder)){const rank=new Map(snapshot.clipOrder.map((id,i)=>[id,i]));state.clips.sort((a,b)=>(rank.has(a.id)?rank.get(a.id):Infinity)-(rank.has(b.id)?rank.get(b.id):Infinity));}
+        state.segments=state.segments.filter((segment)=>ids.has(segment.clipId));
+        const known=new Set(Array.isArray(snapshot.clipOrder)?snapshot.clipOrder:state.clips.map((clip)=>clip.id));
+        state.clips.filter((clip)=>!known.has(clip.id)).forEach((clip)=>state.segments.push({clipId:clip.id,start:0,end:clip.duration}));
+        const order=new Map(state.clips.map((clip,i)=>[clip.id,i]));
+        state.segments=state.segments.map((segment,i)=>({segment,i})).sort((a,b)=>(order.get(a.segment.clipId)-order.get(b.segment.clipId))||(a.i-b.i)).map((entry)=>entry.segment);
+      }
+      function restoreEditSnapshot(snapshot){Object.assign(state,{segments:snapshot.segments.map((item)=>({...item})),markers:snapshot.markers.map((item)=>({...item})),notes:snapshot.notes.map((item)=>({...item})),tracks:snapshot.tracks.map((item)=>({...item})),measurements:snapshot.measurements.map((item)=>({...item})),texts:snapshot.texts.map((item)=>({...item}))});restoreClipStructure(snapshot);$("#inPoint").value=snapshot.inPoint;$("#outPoint").value=snapshot.outPoint;adjustTimelineRange();renderClipList();renderTimeline();renderNotes();renderTracks();renderTexts();drawOverlay();updateHistoryButtons();}
       function getSelectedAnnotation(){if(!state.selectedAnnotation)return null;return state.selectedAnnotation.type==="text"?state.texts.find((item)=>item.id===state.selectedAnnotation.id):state.tracks.find((item)=>item.id===state.selectedAnnotation.id);}
       function positionCanvasToolbar(type,item){const placement=type==="text"?(item.position&&item.position!=="auto"?item.position:item.kind==="caption"?"bottom":"top"):null;$("#canvasMiniToolbar").classList.toggle("toolbar-bottom",type==="text"?placement==="top":item.y<.3);}
       function selectCanvasItem(type,id){
@@ -131,12 +137,7 @@
         for(const segment of state.segments){if(segment.clipId===clipId&&sourceTime<segment.start)return elapsed;elapsed+=segment.end-segment.start;}
         return elapsed;
       }
-      function sequenceToSourceTime(sequenceTime){
-        const total=sequenceDuration();if(!state.segments.length)return 0;
-        let remaining=Math.max(0,Math.min(total,sequenceTime));
-        for(const segment of state.segments){const length=segment.end-segment.start;if(remaining<length)return{clipId:segment.clipId,time:segment.start+remaining};remaining-=length;}
-        const last=state.segments[state.segments.length-1];return{clipId:last.clipId,time:last.end};
-      }
+      function sequenceToSourceTime(sequenceTime){return TimelineMath.sequenceToSourceTime(state.segments,sequenceTime);}
       function getCurrentSequenceTime(){return sourceToSequenceBoundary(video.currentTime,state.activeClipId);}
       function seekSequenceTime(sequenceTime){
         const location=sequenceToSourceTime(sequenceTime);if(!location||typeof location!=="object")return;
@@ -391,7 +392,7 @@
         if(state.busy)return;
         stopClipPreview();clearRenderedClipDownload();
         const from=state.clips.findIndex((clip)=>clip.id===clipId),to=from+offset;if(from<0||to<0||to>=state.clips.length)return;
-        const [clip]=state.clips.splice(from,1);state.clips.splice(to,0,clip);
+        saveEditHistory();const [clip]=state.clips.splice(from,1);state.clips.splice(to,0,clip);
         state.segments=state.clips.flatMap((item)=>state.segments.filter((segment)=>segment.clipId===item.id));
         adjustTimelineRange();renderClipList();renderTimeline();updateTime();
       }
@@ -399,6 +400,9 @@
         if(state.busy)return;
         stopClipPreview();clearRenderedClipDownload();
         const index=state.clips.findIndex((clip)=>clip.id===clipId);if(index<0||state.clips.length===1)return;
+        const annotationCount=[state.markers,state.notes,state.tracks,state.measurements,state.texts].reduce((sum,list)=>sum+list.filter((item)=>item.clipId===clipId).length,0);
+        if(annotationCount&&!window.confirm(`Removing this clip also deletes its ${annotationCount} marker/note/annotation item${annotationCount===1?"":"s"}, and this cannot be undone. Remove it?`))return;
+        state.undoStack=[];state.redoStack=[];updateHistoryButtons();
         const [removed]=state.clips.splice(index,1),wasActive=state.activeClipId===clipId;
         URL.revokeObjectURL(removed.url);state.segments=state.segments.filter((segment)=>segment.clipId!==clipId);
         state.markers=state.markers.filter((item)=>item.clipId!==clipId);state.notes=state.notes.filter((item)=>item.clipId!==clipId);state.tracks=state.tracks.filter((item)=>item.clipId!==clipId);state.measurements=state.measurements.filter((item)=>item.clipId!==clipId);state.texts=state.texts.filter((item)=>item.clipId!==clipId);if(state.selectedAnnotation){state.selectedAnnotation=null;$("#canvasMiniToolbar").hidden=true;}state.shorts=[];
@@ -444,8 +448,14 @@
         }
         setLoaded(true);$("#seek").max=String(sequenceDuration());$("#durationLabel").textContent=formatTimelineSeconds(sequenceDuration());$("#videoDimensions").textContent=`${video.videoWidth} × ${video.videoHeight}`;updateExportDimensions();resizeOverlay();renderClipList();renderTimeline();
       });
-      video.addEventListener("timeupdate",updateTime);video.addEventListener("seeked",updateTime);video.addEventListener("ended",updateTime);video.addEventListener("play",()=>{$("#playPause").textContent="Ⅱ";});video.addEventListener("pause",()=>{$("#playPause").textContent="▶";});video.addEventListener("error",()=>toast("This browser could not decode the selected video."));window.addEventListener("resize",resizeOverlay);
-      $("#playPause").addEventListener("click",()=>video.paused?video.play().catch((error)=>toast(error.message)):video.pause());$("#stepBack").addEventListener("click",()=>{video.pause();seekSequenceTime(Math.max(0,getCurrentSequenceTime()-1/state.frameRate));});$("#stepForward").addEventListener("click",()=>{video.pause();seekSequenceTime(Math.min(sequenceDuration(),getCurrentSequenceTime()+1/state.frameRate));});$("#playbackRate").addEventListener("change",(e)=>{video.playbackRate=Number(e.target.value);});$("#frameRate").addEventListener("change",(e)=>{state.frameRate=Number(e.target.value);updateExportSummary();});$("#seek").addEventListener("input",(e)=>seekSequenceTime(Number(e.target.value)));
+      let frameLoopActive=false;
+      function startFrameLoop(){
+        if(frameLoopActive||video.paused||video.ended)return;frameLoopActive=true;
+        const tick=()=>{frameLoopActive=false;if(video.paused||video.ended)return;updateTime();startFrameLoop();};
+        if(typeof video.requestVideoFrameCallback==="function")video.requestVideoFrameCallback(tick);else requestAnimationFrame(tick);
+      }
+      video.addEventListener("timeupdate",updateTime);video.addEventListener("playing",startFrameLoop);video.addEventListener("seeked",updateTime);video.addEventListener("ended",updateTime);video.addEventListener("play",()=>{$("#playPause").textContent="Ⅱ";startFrameLoop();});video.addEventListener("pause",()=>{$("#playPause").textContent="▶";});video.addEventListener("error",()=>toast("This browser could not decode the selected video."));window.addEventListener("resize",resizeOverlay);
+      $("#playPause").addEventListener("click",()=>video.paused?video.play().catch((error)=>toast(error.message)):video.pause());$("#stepBack").addEventListener("click",()=>{video.pause();seekSequenceTime(Math.max(0,getCurrentSequenceTime()-1/state.frameRate));});$("#stepForward").addEventListener("click",()=>{video.pause();seekSequenceTime(Math.min(sequenceDuration(),getCurrentSequenceTime()+1/state.frameRate));});$("#playbackRate").addEventListener("change",(e)=>{video.playbackRate=Number(e.target.value);});$("#frameRate").addEventListener("change",(e)=>{state.frameRate=Number(e.target.value);updateExportSummary();});if($("#exportFps"))$("#exportFps").addEventListener("change",updateExportSummary);$("#seek").addEventListener("input",(e)=>seekSequenceTime(Number(e.target.value)));
       document.querySelectorAll(".aspect-button").forEach((button)=>button.addEventListener("click",()=>{if(state.busy)return;$("#exportAspect").value=button.dataset.aspect;updateExportDimensions();updateShortFormatStatus();}));
       $("#safeZoneToggle").addEventListener("change",drawOverlay);
       $("#longFormMode").addEventListener("click",()=>{if(state.busy)return;$("#exportAspect").value="16:9";updateExportDimensions();updateShortFormatStatus();});
@@ -520,16 +530,8 @@
       function captureFrame(canvas){if(!video.videoWidth||!video.videoHeight)return false;canvas.width=video.videoWidth;canvas.height=video.videoHeight;const context=canvas.getContext("2d");context.filter=getColorFilter();context.drawImage(video,0,0,canvas.width,canvas.height);context.filter="none";return true;}
       $("#compareButton").addEventListener("click",()=>{if(!captureFrame($("#savedFrame")))return;$("#comparePanel").classList.add("visible");drawCurrentCompareFrame();});function drawCurrentCompareFrame(){if($("#comparePanel").classList.contains("visible"))captureFrame($("#currentFrame"));}$("#closeCompare").addEventListener("click",()=>$("#comparePanel").classList.remove("visible"));
       function getClipRange(){const start=Number($("#inPoint").value),end=Number($("#outPoint").value);if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<=start||end>sequenceDuration())throw new Error("Choose a valid in/out range within the edited timeline.");return{start,end};}
-      function getClipRanges(start,end){
-        let sequenceStart=0;const ranges=[];
-        state.segments.forEach((segment)=>{const length=segment.end-segment.start,overlapStart=Math.max(start,sequenceStart),overlapEnd=Math.min(end,sequenceStart+length);if(overlapEnd>overlapStart)ranges.push({clipId:segment.clipId,start:segment.start+overlapStart-sequenceStart,end:segment.start+overlapEnd-sequenceStart,sequenceStart:overlapStart,sequenceEnd:overlapEnd});sequenceStart+=length;});
-        return ranges;
-      }
-      function getSequenceRangeForSource(clipId,start,end){
-        let sequenceTime=0,sequenceStart=null,sequenceEnd=null;
-        state.segments.forEach((segment)=>{const length=segment.end-segment.start;if(segment.clipId===clipId){const overlapStart=Math.max(start,segment.start),overlapEnd=Math.min(end,segment.end);if(overlapEnd>overlapStart){if(sequenceStart===null)sequenceStart=sequenceTime+overlapStart-segment.start;sequenceEnd=sequenceTime+overlapEnd-segment.start;}}sequenceTime+=length;});
-        return sequenceStart===null||sequenceEnd===null?null:{start:sequenceStart,end:sequenceEnd};
-      }
+      function getClipRanges(start,end){return TimelineMath.getClipRanges(state.segments,start,end);}
+      function getSequenceRangeForSource(clipId,start,end){return TimelineMath.getSequenceRangeForSource(state.segments,clipId,start,end);}
       function stopClipPreview(message,atEnd){
         if(!state.clipPreview)return;
         const ranges=state.clipPreview.ranges;state.clipPreview=null;video.pause();
@@ -652,7 +654,7 @@
       async function getMP4WebCodecsConfig(outputSize){
         if(typeof VideoEncoder==="undefined"||typeof AudioEncoder==="undefined"||typeof AudioData==="undefined"||typeof VideoFrame==="undefined"||typeof AudioWorkletNode==="undefined")return null;
         await getAudioCaptureTrack();
-        const fps=Math.min(60,Math.max(1,Math.round(state.frameRate))),sampleRate=state.audioContext.sampleRate;
+        const fps=Math.round(getExportFps()),sampleRate=state.audioContext.sampleRate;
         const macroblocks=Math.ceil(outputSize.width/16)*Math.ceil(outputSize.height/16),macroblocksPerSecond=macroblocks*fps;
         const level=macroblocks<=3600&&macroblocksPerSecond<=108000?"1f"
           :macroblocks<=8192&&macroblocksPerSecond<=245760?"28"
@@ -778,7 +780,7 @@
       }
       async function renderWebM(ranges,renderedDuration,output,outputContext,outputSize,progressLimit){
         if(typeof MediaRecorder==="undefined"||typeof HTMLCanvasElement.prototype.captureStream!=="function")throw new Error("Local video rendering is not supported by this browser. Try a current version of Chrome or Edge.");
-        const audioTrack=await getAudioCaptureTrack(),stream=output.captureStream(Math.min(60,Math.max(1,state.frameRate))),fitMode=$("#exportFit").value;
+        const audioTrack=await getAudioCaptureTrack(),stream=output.captureStream(getExportFps()),fitMode=$("#exportFit").value;
         stream.addTrack(audioTrack);
         const mimeType=["video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"].find((type)=>MediaRecorder.isTypeSupported(type));
         if(!mimeType){stream.getVideoTracks().forEach((track)=>track.stop());throw new Error("This browser cannot encode WebM video for the local MP4 fallback.");}
@@ -1005,7 +1007,7 @@
         $("#loadModels").disabled=true;setStatus($("#aiStatus"),`Loading ${providerNames[provider]} models available to this key…`,"");
         try{
           let response;
-          if(provider==="gemini")response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`);
+          if(provider==="gemini")response=await fetch("https://generativelanguage.googleapis.com/v1beta/models",{headers:{"x-goog-api-key":key}});
           else if(provider==="openai")response=await fetch("https://api.openai.com/v1/models",{headers:providerHeaders(provider,key)});
           else if(provider==="anthropic")response=await fetch("https://api.anthropic.com/v1/models?limit=1000",{headers:providerHeaders(provider,key)});
           else response=await fetch(`${endpoint}/models`,{headers:providerHeaders(provider,key)});
@@ -1021,11 +1023,11 @@
       $("#modelSelect").addEventListener("change",()=>{$("#modelId").value="";updateAIAvailability();});
       restoreProviderSettings();
       async function uploadVideo(file,key){
-        const start=await fetch(`https://generativelanguage.googleapis.com/upload/v1beta/files?key=${encodeURIComponent(key)}`,{method:"POST",headers:{"X-Goog-Upload-Protocol":"resumable","X-Goog-Upload-Command":"start","X-Goog-Upload-Header-Content-Length":String(file.size),"X-Goog-Upload-Header-Content-Type":file.type||"video/mp4","Content-Type":"application/json"},body:JSON.stringify({file:{display_name:file.name}})});
+        const start=await fetch("https://generativelanguage.googleapis.com/upload/v1beta/files",{method:"POST",headers:{"x-goog-api-key":key,"X-Goog-Upload-Protocol":"resumable","X-Goog-Upload-Command":"start","X-Goog-Upload-Header-Content-Length":String(file.size),"X-Goog-Upload-Header-Content-Type":file.type||"video/mp4","Content-Type":"application/json"},body:JSON.stringify({file:{display_name:file.name}})});
         if(!start.ok)await readApiResponse(start);const uploadUrl=start.headers.get("X-Goog-Upload-URL")||start.headers.get("Location");if(!uploadUrl)throw new Error("Google did not return a resumable upload URL. Check your API key and try again.");
         const uploaded=await readApiResponse(await fetch(uploadUrl,{method:"POST",headers:{"X-Goog-Upload-Offset":"0","X-Goog-Upload-Command":"upload, finalize"},body:file}));
         if(!uploaded.file||!uploaded.file.name||!uploaded.file.uri)throw new Error("Google did not confirm the uploaded video.");let remote=uploaded.file;
-        for(let i=0;remote.state&&remote.state!=="ACTIVE"&&i<20;i++){if(remote.state==="FAILED")throw new Error("Gemini could not process this uploaded video.");await new Promise((r)=>setTimeout(r,2000));const polled=await readApiResponse(await fetch(`https://generativelanguage.googleapis.com/v1beta/${remote.name}?key=${encodeURIComponent(key)}`));remote=polled.file||polled;}
+        for(let i=0;remote.state&&remote.state!=="ACTIVE"&&i<20;i++){if(remote.state==="FAILED")throw new Error("Gemini could not process this uploaded video.");await new Promise((r)=>setTimeout(r,2000));const polled=await readApiResponse(await fetch(`https://generativelanguage.googleapis.com/v1beta/${remote.name}`,{headers:{"x-goog-api-key":key}}));remote=polled.file||polled;}
         if(remote.state&&remote.state!=="ACTIVE")throw new Error("Gemini is still processing the video. Try again shortly.");return remote;
       }
       function parseSuggestions(text,duration){
@@ -1097,7 +1099,7 @@
         ["aiProvider","apiEndpoint","apiKey","saveKey","clearKey","modelSelect","modelId","loadModels","prompt"].forEach((id)=>{$(`#${id}`).disabled=busy;});
         $("#attachClips").disabled=busy||!state.loaded;$("#chooseVideo").disabled=busy;$("#clearSession").disabled=busy;renderClipList();
       }
-      async function deleteRemoteFile(name,key){const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/${name}?key=${encodeURIComponent(key)}`,{method:"DELETE"});if(!response.ok)await readApiResponse(response);}
+      async function deleteRemoteFile(name,key){const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/${name}`,{method:"DELETE",headers:{"x-goog-api-key":key}});if(!response.ok)await readApiResponse(response);}
       $("#generateShorts").addEventListener("click",async()=>{
         const provider=$("#aiProvider").value,key=$("#apiKey").value.trim(),model=$("#modelId").value.trim()||$("#modelSelect").value,promptText=$("#prompt").value.trim();
         if(state.clips.length>1){setStatus($("#aiStatus"),"AI suggestions work on one source clip at a time. Remove the other clips to analyze a video.","error");return;}
@@ -1115,7 +1117,7 @@
           let text="";
           if(provider==="gemini"){
             remote=await uploadVideo(state.file,key);setStatus($("#aiStatus"),"Asking Gemini for clip ranges…","");
-            const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{file_data:{mime_type:remote.mimeType||state.file.type||"video/mp4",file_uri:remote.uri}},{text:`Analyze the supplied video and suggest short-form video clip ranges based on this user request: ${promptText}\n\nReturn only valid JSON in this shape: {"shorts":[{"title":"short title","start":12.3,"end":38.2,"reason":"why this moment fits"}]}. Times must be seconds from the beginning of the video, within its duration (${video.duration.toFixed(2)} seconds). Choose only moments supported by the footage; do not invent events. Keep clips suitable for a standalone short.`}]}],generationConfig:{temperature:0.2,responseMimeType:"application/json"}})});
+            const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:"POST",headers:{"x-goog-api-key":key,"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{file_data:{mime_type:remote.mimeType||state.file.type||"video/mp4",file_uri:remote.uri}},{text:`Analyze the supplied video and suggest short-form video clip ranges based on this user request: ${promptText}\n\nReturn only valid JSON in this shape: {"shorts":[{"title":"short title","start":12.3,"end":38.2,"reason":"why this moment fits"}]}. Times must be seconds from the beginning of the video, within its duration (${video.duration.toFixed(2)} seconds). Choose only moments supported by the footage; do not invent events. Keep clips suitable for a standalone short.`}]}],generationConfig:{temperature:0.2,responseMimeType:"application/json"}})});
             const data=await readApiResponse(response);text=(data.candidates||[]).flatMap((candidate)=>candidate.content&&candidate.content.parts?candidate.content.parts:[]).map((part)=>part.text||"").join("\n");
             if(!text)throw new Error("Gemini returned no clip suggestions. Try a different model or prompt.");
           }else{
