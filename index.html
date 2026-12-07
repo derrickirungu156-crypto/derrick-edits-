@@ -42,8 +42,9 @@
       <aside class="tool-drawer" aria-label="Active tool controls">
         <section class="drawer-panel active" id="panel-media" role="tabpanel" aria-labelledby="tab-media" data-panel="media">
           <div class="drawer-heading"><h2>Media</h2><span class="eyebrow">On-device</span></div>
+          <div class="restore-banner" id="restoreBanner" role="region" aria-label="Restore last session" hidden><p id="restoreText"></p><div class="inline"><button class="button primary" id="restoreSession" type="button">Restore</button><button class="button subtle" id="discardSession" type="button">Discard</button></div></div>
           <div class="upload-box" id="dropZone"><div class="upload-icon" aria-hidden="true">↥</div><div class="upload-title">Drop a video to begin</div><div class="upload-subtitle">MP4, WebM, MOV and other browser-supported formats</div><button class="button" id="chooseVideo" type="button">Choose video</button><input class="visually-hidden" id="videoFile" type="file" accept="video/*"><button class="button" id="attachClips" type="button" disabled>Attach clips</button><input class="visually-hidden" id="attachVideoFiles" type="file" accept="video/*" multiple></div>
-          <div class="file-name" id="fileName">No video loaded</div><p class="help">Your videos stay in this browser session. Attach clips to append hard cuts; reorder or remove them here.</p>
+          <div class="file-name" id="fileName">No video loaded</div><div class="help autosave-status" id="autosaveStatus" role="status" aria-live="polite"></div><p class="help">Your videos stay in this browser session. Attach clips to append hard cuts; reorder or remove them here.</p>
           <div class="clip-list" id="clipList" aria-label="Attached clips" hidden></div><div class="status" id="clipStatus" role="status" aria-live="polite"></div>
         </section>
         <section class="drawer-panel" id="panel-review" role="tabpanel" aria-labelledby="tab-review" data-panel="review" hidden>
