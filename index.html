@@ -5,11 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#e8ebe6">
   <meta name="description" content="A private, browser-based video review and editing studio.">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="light dark">
   <title>Derrick's Edits — Video Studio</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./themes.css">
+  <script>
+    (function(){try{var t=localStorage.getItem("derricks-edits-theme")||"system",a=localStorage.getItem("derricks-edits-accent")||"red";
+      var d=t==="system"?(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):t;
+      document.documentElement.dataset.theme=d;document.documentElement.dataset.themePref=t;document.documentElement.dataset.accent=a;}catch(e){}})();
+  </script>
 </head>
 <body>
   <header class="topbar">
@@ -26,8 +32,36 @@
       </div>
       <span class="resolution-pill" id="projectResolution">— · Source</span>
     </div>
-    <div class="top-actions"><button class="button subtle" id="clearSession" type="button">Clear session</button><button class="button primary" id="topExport" type="button" title="Open export settings [Ctrl+E]" disabled>Export</button></div>
+    <div class="top-actions"><button class="button header-tool settings-btn" id="settingsBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="settingsPanel" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.2.62.8 1.03 1.56 1.03H21a2 2 0 1 1 0 4h-.09c-.76 0-1.36.41-1.51 1z"/></svg></button><button class="button subtle" id="clearSession" type="button">Clear session</button><button class="button primary" id="topExport" type="button" title="Open export settings [Ctrl+E]" disabled>Export</button></div>
   </header>
+  <div class="settings-panel" id="settingsPanel" role="dialog" aria-label="Settings" hidden>
+    <div class="settings-head"><h2>Settings</h2><button class="button subtle" id="closeSettings" type="button" aria-label="Close settings">✕</button></div>
+    <section class="settings-sec" aria-labelledby="setAppearance">
+      <h3 id="setAppearance">Appearance</h3>
+      <div class="theme-grid" role="radiogroup" aria-label="Colour mode">
+        <button class="theme-card" type="button" role="radio" aria-checked="false" data-theme-choice="light"><span class="theme-swatch sw-light" aria-hidden="true"><i></i><i></i></span><b>Bright</b><small>Daylight desk</small></button>
+        <button class="theme-card" type="button" role="radio" aria-checked="false" data-theme-choice="dark"><span class="theme-swatch sw-dark" aria-hidden="true"><i></i><i></i></span><b>Dark</b><small>Graphite</small></button>
+        <button class="theme-card" type="button" role="radio" aria-checked="false" data-theme-choice="midnight"><span class="theme-swatch sw-midnight" aria-hidden="true"><i></i><i></i></span><b>Midnight</b><small>Blue-black</small></button>
+        <button class="theme-card" type="button" role="radio" aria-checked="false" data-theme-choice="system"><span class="theme-swatch sw-system" aria-hidden="true"><i></i><i></i></span><b>Match device</b><small>Follows your system</small></button>
+      </div>
+    </section>
+    <section class="settings-sec" aria-labelledby="setAccent">
+      <h3 id="setAccent">Accent colour</h3>
+      <div class="accent-row" role="radiogroup" aria-label="Accent colour">
+        <button class="accent-dot" type="button" role="radio" aria-checked="false" data-accent-choice="red" style="--dot:#e23d28" title="Tally red" aria-label="Tally red"></button>
+        <button class="accent-dot" type="button" role="radio" aria-checked="false" data-accent-choice="amber" style="--dot:#f59e0b" title="Amber" aria-label="Amber"></button>
+        <button class="accent-dot" type="button" role="radio" aria-checked="false" data-accent-choice="ocean" style="--dot:#1579d2" title="Ocean" aria-label="Ocean"></button>
+        <button class="accent-dot" type="button" role="radio" aria-checked="false" data-accent-choice="forest" style="--dot:#25975f" title="Forest" aria-label="Forest"></button>
+        <button class="accent-dot" type="button" role="radio" aria-checked="false" data-accent-choice="violet" style="--dot:#8a5cf0" title="Violet" aria-label="Violet"></button>
+      </div>
+    </section>
+    <section class="settings-sec" aria-labelledby="setKeys">
+      <h3 id="setKeys">AI keys</h3>
+      <p class="help">Keys are saved only in this browser, only if you choose Save on this device. They are sent to the provider you pick and nowhere else.</p>
+      <ul class="key-list" id="keyList"></ul>
+      <button class="button" id="openAiConnection" type="button">Add or change a key</button>
+    </section>
+  </div>
   <main class="layout" id="layout">
     <div class="workspace">
       <nav class="tool-rail" role="tablist" aria-label="Studio tools">
@@ -87,18 +121,35 @@
           <div class="field"><label for="colorSaturation">Saturation <output id="colorSaturationValue">100%</output></label><input id="colorSaturation" type="range" min="0" max="200" value="100"></div>
           <button class="button" id="resetColor" type="button" style="width:100%;margin-top:14px">Reset adjustments</button>
         </section>
-        <section class="drawer-panel" id="panel-ai" role="tabpanel" aria-labelledby="tab-ai" data-panel="ai" hidden>
-          <div class="drawer-heading"><h2>Prompt to Shorts</h2><span class="eyebrow">Optional AI</span></div>
-          <div class="privacy-note ai-warning">Manual editing stays on this device. AI runs only after you click Generate Shorts and confirm. Gemini receives the selected source video; other providers receive sampled frames and your prompt.</div>
+        <section class="drawer-panel ai-editor" id="panel-ai" role="tabpanel" aria-labelledby="tab-ai" data-panel="ai" hidden>
+          <div class="drawer-heading"><h2>AI editor</h2><span class="ai-conn" id="aiConn" data-state="off"><span class="ai-conn-dot" aria-hidden="true"></span><span id="aiConnText">No key yet</span></span></div>
+          <p class="ai-lede">Describe the Shorts you want. The editor finds the moments and lets you review each one before anything is cut.</p>
+          <details class="ai-connection" id="aiConnection">
+            <summary><span>Connection</span><small id="aiConnSummary">Choose a provider and add a key</small></summary>
+            <div class="ai-connection-body">
           <div class="field"><label for="aiProvider">AI provider</label><select id="aiProvider"><option value="gemini">Google Gemini</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic Claude</option><option value="openai-compatible">Other OpenAI-compatible API</option></select></div>
           <div class="field" id="customEndpointField" hidden><label for="apiEndpoint">Compatible API base URL</label><input id="apiEndpoint" type="url" autocomplete="url" placeholder="https://api.example.com/v1"><p class="help">Use the provider's OpenAI-compatible API base URL.</p></div>
           <div class="field"><label for="apiKey" id="apiKeyLabel">Gemini API key</label><input id="apiKey" type="password" autocomplete="off" placeholder="Paste your Gemini key"><div class="inline"><button class="button" id="saveKey" type="button">Save on this device</button><button class="button subtle danger" id="clearKey" type="button">Forget key</button></div><p class="help" id="apiKeyHelp">Stored only if you choose to save it. Provider browser/CORS support may vary.</p></div>
           <div class="field"><label for="modelSelect">Model available to your key</label><div class="inline"><select id="modelSelect" aria-label="AI model"><option value="">Load models first</option></select><button class="button" id="loadModels" type="button">Load</button></div><p class="help">Choose a model that supports video input or image input.</p></div>
           <div class="field"><label for="modelId">Manual model ID (optional)</label><input id="modelId" type="text" autocomplete="off" placeholder="Use if the provider does not list models"></div>
-          <div class="field"><label for="prompt">How should the Shorts feel?</label><textarea id="prompt" placeholder="Find energetic moments with a clear payoff."></textarea></div>
-          <button class="button primary" id="generateShorts" type="button" style="width:100%" disabled>✦ Generate Shorts</button>
-          <div class="status" id="aiStatus" role="status">No video has been sent to AI.</div>
-          <div class="short-list" id="shortList"><div class="empty-list">Prompt-generated clip suggestions appear here.</div></div>
+              <p class="help ai-privacy">Manual editing stays on this device. Gemini receives the selected source video; other providers receive sampled frames and your prompt, only after you press Generate.</p>
+            </div>
+          </details>
+          <div class="ai-thread" id="aiThread" aria-live="polite">
+            <div class="ai-msg ai-msg-system"><span class="ai-avatar" aria-hidden="true">✦</span><div class="status" id="aiStatus" role="status">No video has been sent to AI.</div></div>
+            <div class="short-list" id="shortList"><div class="empty-list">Suggested clips appear here, each with a time range you can preview, use or render.</div></div>
+          </div>
+          <div class="ai-composer">
+            <div class="ai-chips" role="group" aria-label="Prompt ideas">
+              <button type="button" class="ai-chip" data-prompt="Find the most energetic moments with a clear payoff, 20 to 40 seconds each.">Energetic moments</button>
+              <button type="button" class="ai-chip" data-prompt="Pick moments that work as a strong hook in the first 3 seconds, then deliver a clear takeaway.">Strong hooks</button>
+              <button type="button" class="ai-chip" data-prompt="Find the funniest or most surprising moments that make sense without context.">Funny or surprising</button>
+              <button type="button" class="ai-chip" data-prompt="Summarise the key points as one calm, informative short of about 45 seconds.">Key-points recap</button>
+            </div>
+            <label class="sr-only" for="prompt">How should the Shorts feel?</label>
+            <textarea id="prompt" rows="3" placeholder="Describe what to find, e.g. “Find energetic moments with a clear payoff.”"></textarea>
+            <div class="ai-composer-foot"><span class="ai-hint">Ctrl+Enter to send</span><button class="button primary ai-send" id="generateShorts" type="button" disabled>✦ Generate Shorts</button></div>
+          </div>
         </section>
             <section class="drawer-panel export-panel" id="panel-export" role="tabpanel" aria-labelledby="tab-export" data-panel="export" hidden>
       <div class="drawer-heading"><h2 id="exportDialogTitle">Export</h2><span class="eyebrow">Renders on this device</span></div>

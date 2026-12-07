@@ -5,6 +5,7 @@
     "start": "node scripts/serve.mjs",
     "test": "node --test",
     "check": "node --check app.js && node --check timeline.js && node --check service-worker.js",
+    "build:themes": "node scripts/build-themes.mjs",
     "build:encoders": "node scripts/copy-encoder-assets.mjs"
   },
   "dependencies": {

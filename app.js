@@ -1031,6 +1031,7 @@
         updateAIAvailability();
       }
       function updateAIAvailability(){
+        updateAiConn();
         const provider=$("#aiProvider").value,hasEndpoint=provider!=="openai-compatible"||Boolean($("#apiEndpoint").value.trim()),model=$("#modelId").value.trim()||$("#modelSelect").value;
         const singleClip=state.clips.length===1;
         $("#generateShorts").disabled=!singleClip||!$("#apiKey").value.trim()||!model||!$("#prompt").value.trim()||!hasEndpoint||state.busy;
@@ -1284,6 +1285,83 @@
       $("#restoreSession").addEventListener("click",restoreSavedSession);
       $("#discardSession").addEventListener("click",()=>{$("#restoreBanner").hidden=true;autosaveClear();});
       if(window.indexedDB){setInterval(autosaveTick,3000);offerSavedSession();}
+      /* ---------- Settings: appearance + saved keys ---------- */
+      const THEME_KEY="derricks-edits-theme",ACCENT_KEY="derricks-edits-accent",THEME_COLORS={light:"#e8ebe6",dark:"#171b19",midnight:"#0d1220"};
+      const darkQuery=window.matchMedia?matchMedia("(prefers-color-scheme: dark)"):null;
+      function readPref(key,fallback){try{return localStorage.getItem(key)||fallback;}catch(error){return fallback;}}
+      function writePref(key,value){try{localStorage.setItem(key,value);}catch(error){/* storage blocked: the choice still applies for this visit */}}
+      function applyTheme(pref){
+        const resolved=pref==="system"?(darkQuery&&darkQuery.matches?"dark":"light"):pref;
+        const rootEl=document.documentElement;rootEl.dataset.theme=resolved;rootEl.dataset.themePref=pref;
+        const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=THEME_COLORS[resolved]||THEME_COLORS.light;
+        document.querySelectorAll("[data-theme-choice]").forEach((b)=>b.setAttribute("aria-checked",String(b.dataset.themeChoice===pref)));
+      }
+      function applyAccent(name){
+        document.documentElement.dataset.accent=name;
+        document.querySelectorAll("[data-accent-choice]").forEach((b)=>b.setAttribute("aria-checked",String(b.dataset.accentChoice===name)));
+      }
+      document.querySelectorAll("[data-theme-choice]").forEach((b)=>b.addEventListener("click",()=>{writePref(THEME_KEY,b.dataset.themeChoice);applyTheme(b.dataset.themeChoice);}));
+      document.querySelectorAll("[data-accent-choice]").forEach((b)=>b.addEventListener("click",()=>{writePref(ACCENT_KEY,b.dataset.accentChoice);applyAccent(b.dataset.accentChoice);}));
+      if(darkQuery)darkQuery.addEventListener("change",()=>{if(readPref(THEME_KEY,"system")==="system")applyTheme("system");});
+      applyTheme(readPref(THEME_KEY,"system"));applyAccent(readPref(ACCENT_KEY,"red"));
+
+      function listSavedKeys(){
+        const found=[];
+        try{
+          if(localStorage.getItem(legacyGeminiKeyStorageName))found.push({name:"gemini",label:providerNames.gemini,storage:legacyGeminiKeyStorageName});
+          for(let i=0;i<localStorage.length;i++){
+            const storage=localStorage.key(i);if(!storage||!storage.startsWith("derricks-edits-api-key:"))continue;
+            const [,provider,...rest]=storage.split(":"),scope=decodeURIComponent(rest.join(":"));
+            if(!providerNames[provider])continue;
+            found.push({name:provider,label:provider==="openai-compatible"?(scope||providerNames[provider]):providerNames[provider],storage});
+          }
+        }catch(error){return null;}
+        return found;
+      }
+      function renderKeyList(){
+        const list=$("#keyList"),keys=listSavedKeys();
+        if(keys===null){list.innerHTML='<li class="key-empty">Browser storage is unavailable, so keys cannot be kept here.</li>';return;}
+        if(!keys.length){list.innerHTML='<li class="key-empty">No keys saved on this device.</li>';return;}
+        list.replaceChildren(...keys.map((k)=>{
+          const li=document.createElement("li");li.className="key-row";
+          const label=document.createElement("span");label.className="key-label";label.textContent=k.label;
+          const mask=document.createElement("span");mask.className="key-mask";mask.textContent="saved";
+          const btn=document.createElement("button");btn.type="button";btn.className="button subtle danger";btn.textContent="Forget";btn.setAttribute("aria-label",`Forget the ${k.label} key`);
+          btn.addEventListener("click",()=>{try{localStorage.removeItem(k.storage);}catch(error){/* nothing to remove */}renderKeyList();restoreProviderSettings();});
+          li.append(label,mask,btn);return li;
+        }));
+      }
+      function updateAiConn(){
+        const pill=$("#aiConn");if(!pill)return;
+        const provider=$("#aiProvider").value,key=$("#apiKey").value.trim();
+        let saved=false;try{saved=Boolean(key)&&localStorage.getItem(getProviderKeyStorageName(provider))===key;}catch(error){saved=false;}
+        pill.dataset.state=!key?"off":saved?"saved":"set";
+        $("#aiConnText").textContent=!key?"No key yet":`${providerNames[provider]} · ${saved?"key saved":"key not saved"}`;
+        const model=$("#modelId").value.trim()||$("#modelSelect").value;
+        $("#aiConnSummary").textContent=key?(model||"Load a model to continue"):"Choose a provider and add a key";
+      }
+      $("#saveKey").addEventListener("click",()=>{updateAiConn();renderKeyList();});
+      $("#clearKey").addEventListener("click",()=>{updateAiConn();renderKeyList();});
+      $("#aiProvider").addEventListener("change",()=>{if(!$("#apiKey").value.trim())$("#aiConnection").open=true;});
+      $("#modelSelect").addEventListener("change",updateAiConn);
+      if(!$("#apiKey").value.trim())$("#aiConnection").open=true;
+      updateAiConn();renderKeyList();
+
+      const settingsPanel=$("#settingsPanel"),settingsBtn=$("#settingsBtn");
+      function setSettingsOpen(open){
+        settingsPanel.hidden=!open;settingsBtn.setAttribute("aria-expanded",String(open));
+        if(open){renderKeyList();const first=settingsPanel.querySelector('[aria-checked="true"]')||settingsPanel.querySelector("button");if(first)first.focus();}
+        else settingsBtn.focus({preventScroll:true});
+      }
+      settingsBtn.addEventListener("click",()=>setSettingsOpen(settingsPanel.hidden));
+      $("#closeSettings").addEventListener("click",()=>setSettingsOpen(false));
+      document.addEventListener("keydown",(event)=>{if(event.key==="Escape"&&!settingsPanel.hidden){event.preventDefault();setSettingsOpen(false);}});
+      document.addEventListener("pointerdown",(event)=>{if(!settingsPanel.hidden&&!settingsPanel.contains(event.target)&&!settingsBtn.contains(event.target)){settingsPanel.hidden=true;settingsBtn.setAttribute("aria-expanded","false");}});
+      $("#openAiConnection").addEventListener("click",()=>{settingsPanel.hidden=true;settingsBtn.setAttribute("aria-expanded","false");$("#tab-ai").click();$("#aiConnection").open=true;$("#apiKey").focus();});
+
+      /* ---------- AI editor composer ---------- */
+      document.querySelectorAll(".ai-chip").forEach((chip)=>chip.addEventListener("click",()=>{const box=$("#prompt");box.value=chip.dataset.prompt;box.dispatchEvent(new Event("input",{bubbles:true}));box.focus();}));
+      $("#prompt").addEventListener("keydown",(event)=>{if((event.ctrlKey||event.metaKey)&&event.key==="Enter"){event.preventDefault();const go=$("#generateShorts");if(!go.disabled)go.click();}});
       if("serviceWorker" in navigator&&location.protocol!=="file:"){
         navigator.serviceWorker.register("./service-worker.js").catch((error)=>console.error("Offline app cache could not register.",error));
       }
