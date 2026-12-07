@@ -431,7 +431,7 @@
       function loadFile(file){
         if(state.busy){toast("Wait for the current operation to finish before replacing the project.");return;}
         if(!file||!file.type.startsWith("video/")){toast("Choose a supported video file.");return;}
-        stopClipPreview();stopExportPreview(true);clearRenderedClipDownload();$("#renderStatus").textContent="";state.cropOffsetX=0;video.style.transform="";
+        stopClipPreview();stopExportPreview(true);clearRenderedClipDownload();$("#renderStatus").textContent="";state.cropOffsetX=0;video.style.transform="";$("#restoreBanner").hidden=true;
         state.clips.forEach((clip)=>URL.revokeObjectURL(clip.url));const clip={id:createId(),file,url:URL.createObjectURL(file),duration:null,width:0,height:0};
         Object.assign(state,{file,url:clip.url,clips:[clip],activeClipId:clip.id,mediaClipId:clip.id,sourceLoadToken:state.sourceLoadToken+1,segments:[],markers:[],notes:[],tracks:[],measurements:[],texts:[],measureStart:null,selectedAnnotation:null,shorts:[],undoStack:[],redoStack:[]});$("#canvasMiniToolbar").hidden=true;$("#inPoint").value="0";$("#outPoint").value="0";$("#exportDimensions").textContent="Output size follows source video";$("#clipStatus").textContent="";updateHistoryButtons();
         $("#shortList").innerHTML='<div class="empty-list">Prompt-generated clip suggestions appear here. Rendering each suggestion is a separate local action.</div>';$("#comparePanel").classList.remove("visible");video.src=state.url;video.load();setLoaded(false);renderTimeline();renderNotes();renderTracks();renderTexts();setStatus($("#aiStatus"),"No video has been sent to AI.","");
@@ -1204,7 +1204,7 @@
         $("#shortList").querySelectorAll("[data-render]").forEach((b)=>b.addEventListener("click",async()=>{const x=state.shorts[Number(b.dataset.render)],range=getSequenceRangeForSource(state.activeClipId,x.start,x.end);if(!range){setStatus($("#renderStatus"),"This suggestion no longer overlaps a piece in the edited timeline.","error");return;}try{await renderRange(range.start,range.end,x.title);}catch(error){setStatus($("#renderStatus"),error.message,"error");}}));
       }
       $("#clearSession").addEventListener("click",()=>{
-        if(!confirm("Clear the current video and all unsaved session annotations? Your saved API key will remain."))return;
+        if(!confirm("Clear the current video, its edits and the autosaved copy on this device? Your saved API key will remain."))return;autosaveClear();
         stopClipPreview();stopExportPreview(true);state.cropOffsetX=0;video.style.transform="";
         if(state.musicAudio){state.musicAudio.pause();state.musicAudio.removeAttribute("src");state.musicAudio.load();}
         if(state.musicUrl)URL.revokeObjectURL(state.musicUrl);if(state.musicSource)state.musicSource.disconnect();if(state.musicGain)state.musicGain.disconnect();
@@ -1212,6 +1212,78 @@
       });
       window.addEventListener("keydown",(e)=>{if(e.key==="Escape"&&layout.classList.contains("focus-mode")){layout.classList.remove("focus-mode");updateFullscreenButton();return;}if(e.target.matches("input,textarea,select")||!state.file)return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"){e.preventDefault();(e.shiftKey?$("#redoAction"):$("#undoAction")).click();}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="y"){e.preventDefault();$("#redoAction").click();}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="e"){e.preventDefault();$("#topExport").click();}else if(e.key==="ArrowLeft"){e.preventDefault();video.pause();seekSequenceTime(Math.max(0,getCurrentSequenceTime()-1/state.frameRate));}else if(e.key==="ArrowRight"){e.preventDefault();seekSequenceTime(Math.min(sequenceDuration(),getCurrentSequenceTime()+1/state.frameRate));}else if(e.key===" "){e.preventDefault();video.paused?video.play().catch((error)=>toast(error.message)):video.pause();}else if(e.key.toLowerCase()==="s")$("#splitClip").click();else if(e.key.toLowerCase()==="m")$("#addMarker").click();else if((e.key==="Delete"||e.key==="Backspace")&&state.selectedAnnotation)$("#deleteCanvasItem").click();});
       renderTimeline();renderNotes();renderTracks();renderTexts();updateExportFormatLabels();updateExportDimensions();applyColorAdjustments();setLoaded(false);
+
+      /* ---- Autosave: keeps the project (videos, cuts, markers, music) in this browser's IndexedDB ---- */
+      const sessionDb=(()=>{
+        let opening=null;
+        const open=()=>opening||(opening=new Promise((resolve,reject)=>{const request=indexedDB.open("derricks-edits",1);request.onupgradeneeded=()=>{request.result.createObjectStore("kv");request.result.createObjectStore("files");};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);}));
+        const run=async(store,mode,work)=>{const db=await open();return new Promise((resolve,reject)=>{const tx=db.transaction(store,mode);const request=work(tx.objectStore(store));tx.oncomplete=()=>resolve(request&&request.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});};
+        return{get:(store,key)=>run(store,"readonly",(s)=>s.get(key)),put:(store,key,value)=>run(store,"readwrite",(s)=>s.put(value,key)),clear:(store)=>run(store,"readwrite",(s)=>s.clear())};
+      })();
+      let autosaveSignature="",autosaveFilesKey="",autosaveStopped=false,autosaveRestoring=false,autosaveSaving=false;
+      function autosaveSnapshot(){
+        const edit=editSnapshot();
+        return{v:1,savedAt:Date.now(),activeClipId:state.activeClipId,
+          clips:state.clips.map((clip)=>({id:clip.id,name:clip.file.name,type:clip.file.type,duration:clip.duration,width:clip.width,height:clip.height})),
+          edit:{segments:edit.segments,markers:edit.markers,notes:edit.notes,tracks:edit.tracks,measurements:edit.measurements,texts:edit.texts,inPoint:edit.inPoint,outPoint:edit.outPoint},
+          music:state.musicFile?{name:state.musicFile.name,type:state.musicFile.type,start:state.musicStart||0,begin:state.musicBegin||0,volume:state.musicVolume,label:$("#musicName").textContent}:null};
+      }
+      async function autosaveTick(){
+        if(autosaveStopped||autosaveRestoring||autosaveSaving||!state.loaded||state.busy||state.exporting||!state.clips.length||!state.clips.every((clip)=>Number.isFinite(clip.duration)))return;
+        const meta=autosaveSnapshot(),signature=JSON.stringify({c:meta.clips,e:meta.edit,m:meta.music,a:meta.activeClipId});
+        if(signature===autosaveSignature)return;
+        autosaveSaving=true;
+        try{
+          const filesKey=state.clips.map((clip)=>`${clip.id}:${clip.file.size}`).join(",")+"|"+(state.musicFile?`${state.musicFile.name}:${state.musicFile.size}`:"");
+          if(filesKey!==autosaveFilesKey){
+            await sessionDb.clear("files");
+            for(const clip of state.clips)await sessionDb.put("files",clip.id,clip.file);
+            if(state.musicFile)await sessionDb.put("files","music",state.musicFile);
+            autosaveFilesKey=filesKey;
+          }
+          await sessionDb.put("kv","session",meta);autosaveSignature=signature;
+          $("#autosaveStatus").textContent=`Saved on this device at ${new Date(meta.savedAt).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}`;
+        }catch(error){
+          autosaveStopped=true;$("#autosaveStatus").textContent="Autosave is off for this project.";
+          toast(error&&error.name==="QuotaExceededError"?"Autosave stopped: this device has no room to keep the video. Your edits won't survive a reload.":"Autosave stopped: this browser blocked saving. Your edits won't survive a reload.");
+        }finally{autosaveSaving=false;}
+      }
+      async function autosaveClear(){
+        autosaveSignature="";autosaveFilesKey="";autosaveStopped=false;$("#autosaveStatus").textContent="";
+        try{await sessionDb.clear("kv");await sessionDb.clear("files");}catch(error){console.warn("Could not clear the saved session.",error);}
+      }
+      async function restoreSavedSession(){
+        const banner=$("#restoreBanner");
+        if(state.busy||autosaveRestoring)return;autosaveRestoring=true;banner.hidden=true;
+        try{
+          const meta=await sessionDb.get("kv","session");if(!meta||!Array.isArray(meta.clips)||!meta.clips.length)throw new Error("There is no saved session to restore.");
+          const files=[];for(const info of meta.clips){const blob=await sessionDb.get("files",info.id);if(!blob)throw new Error("The saved video is no longer on this device.");files.push(new File([blob],info.name,{type:info.type||blob.type||"video/mp4"}));}
+          const metadataLoaded=new Promise((resolve)=>video.addEventListener("loadedmetadata",resolve,{once:true}));
+          loadFile(files[0]);const first=state.clips[0];first.id=meta.clips[0].id;state.activeClipId=first.id;state.mediaClipId=first.id;
+          await metadataLoaded;
+          for(let i=1;i<files.length;i++){const info=await readVideoMetadata(files[i]);state.clips.push({id:meta.clips[i].id,file:files[i],url:info.url,duration:info.duration,width:info.width,height:info.height});}
+          const keep=(list)=>(list||[]).filter((item)=>state.clips.some((clip)=>clip.id===item.clipId));
+          state.segments=keep(meta.edit.segments);if(!state.segments.length)state.segments=state.clips.map((clip)=>({clipId:clip.id,start:0,end:clip.duration}));
+          state.markers=keep(meta.edit.markers);state.notes=keep(meta.edit.notes);state.tracks=keep(meta.edit.tracks);state.measurements=keep(meta.edit.measurements);state.texts=keep(meta.edit.texts);
+          $("#inPoint").value=meta.edit.inPoint;$("#outPoint").value=meta.edit.outPoint;
+          if(meta.music){const blob=await sessionDb.get("files","music");if(blob){loadMusicFile(new File([blob],meta.music.name,{type:meta.music.type||blob.type||"audio/mpeg"}),meta.music.label);state.musicStart=meta.music.start;state.musicBegin=meta.music.begin;state.musicVolume=meta.music.volume;$("#musicStart").value=String(meta.music.start);$("#musicBegin").value=String(meta.music.begin);$("#musicVolume").value=String(Math.round(meta.music.volume*100));$("#musicVolumeValue").value=`${Math.round(meta.music.volume*100)}%`;}}
+          adjustTimelineRange();renderClipList();renderNotes();renderTracks();renderTexts();renderTimeline();updateShortFormatStatus();updateExportDimensions();updateAIAvailability();updateExportSummary();
+          autosaveSignature="";autosaveFilesKey=state.clips.map((clip)=>`${clip.id}:${clip.file.size}`).join(",")+"|"+(state.musicFile?`${state.musicFile.name}:${state.musicFile.size}`:"");
+          setStatus($("#clipStatus"),"Session restored.","success");
+        }catch(error){toast(error.message||"The saved session couldn't be restored.");}
+        finally{autosaveRestoring=false;}
+      }
+      async function offerSavedSession(){
+        if(!window.indexedDB)return;
+        try{
+          const meta=await sessionDb.get("kv","session");if(!meta||!Array.isArray(meta.clips)||!meta.clips.length||state.loaded)return;
+          const when=new Date(meta.savedAt).toLocaleString([],{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
+          $("#restoreText").textContent=`Pick up where you left off? ${meta.clips.length===1?meta.clips[0].name:`${meta.clips.length} clips`}, saved ${when}.`;$("#restoreBanner").hidden=false;
+        }catch(error){console.warn("Saved session unavailable.",error);}
+      }
+      $("#restoreSession").addEventListener("click",restoreSavedSession);
+      $("#discardSession").addEventListener("click",()=>{$("#restoreBanner").hidden=true;autosaveClear();});
+      if(window.indexedDB){setInterval(autosaveTick,3000);offerSavedSession();}
       if("serviceWorker" in navigator&&location.protocol!=="file:"){
         navigator.serviceWorker.register("./service-worker.js").catch((error)=>console.error("Offline app cache could not register.",error));
       }
