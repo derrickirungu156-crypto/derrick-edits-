@@ -493,3 +493,19 @@
 
     @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important}}
     .stage-wrap>.empty-state[hidden]{display:none}
+
+    /* Export lives in the side drawer (was a modal dialog) */
+    .drawer-panel.export-panel{overflow:auto;scrollbar-width:thin}
+    .export-panel .export-panel-body{display:grid;gap:14px;grid-template-columns:minmax(0,1fr);padding:0}
+    .export-panel .export-settings-column,.export-panel .export-preview-column{min-width:0}
+    .export-panel .export-preview-column{display:grid;gap:10px}
+    .export-panel .export-point-actions{margin-top:8px}
+    .export-panel .video-format-switch{margin-bottom:10px}
+    .export-panel .export-settings{align-items:flex-end;flex:1;margin-top:8px;flex-wrap:wrap}
+    .export-panel .export-settings>.field{flex:1 1 120px}
+    .export-panel .export-dimensions{margin-top:12px}
+    .export-panel .clip-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+    .export-panel .clip-actions .button{width:100%}
+    .export-panel #renderClip{grid-column:1/-1;min-height:38px}
+    .export-panel .save-export{width:100%}
+    .export-panel .clip-actions{position:sticky;bottom:-1px;z-index:2;margin:12px -2px 0;padding:10px 2px 4px;background:linear-gradient(180deg,#1b1d1b00,#1b1d1b 14px)}

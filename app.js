@@ -612,14 +612,14 @@
         }catch(error){if(state.exportPreview)stopExportPreview();setStatus($("#renderStatus"),error.message,"error");}
       }
       $("#previewClip").addEventListener("click",toggleExportPreview);
-      $("#previewWorkspace").addEventListener("click",()=>{$("#exportDialog").close();previewSelectedRange();});
+      $("#previewWorkspace").addEventListener("click",()=>{previewSelectedRange();});
       $("#workspacePreviewToggle").addEventListener("click",()=>stopClipPreview("Clip preview stopped."));
       $("#exportPreviewVideo").addEventListener("loadedmetadata",drawExportPreviewOverlay);
       $("#exportPreviewVideo").addEventListener("timeupdate",updateExportPreview);
       $("#exportPreviewVideo").addEventListener("seeked",drawExportPreviewOverlay);
       $("#exportPreviewVideo").addEventListener("play",()=>{const preview=state.exportPreview;if(preview&&state.musicAudio)startMusicAt(preview.range.sequenceStart+$("#exportPreviewVideo").currentTime-preview.range.start);});
       $("#exportPreviewVideo").addEventListener("pause",()=>{if(state.musicAudio)state.musicAudio.pause();});
-      $("#exportDialog").addEventListener("close",()=>{if(state.exportPreview||$("#exportPreviewVideo").hasAttribute("src"))stopExportPreview(true);});
+      
       function ensureAudioGraph(){
         const AudioContextType=window.AudioContext||window.webkitAudioContext;
         if(!AudioContextType)throw new Error("This browser does not support local audio mixing for a joined export.");
@@ -859,7 +859,7 @@
         if(!outputContext)throw new Error("The browser could not create an export canvas.");
         clearRenderedClipDownload();if(state.musicAudio)state.musicAudio.pause();$("#renderStatus").textContent="";state.cancelRequested=false;state.busy=true;state.exporting=true;
         setLoaded(true);renderClipList();$("#renderClip").disabled=true;$("#topExport").disabled=true;$("#previewClip").disabled=true;$("#previewWorkspace").disabled=true;$("#exportAspect").disabled=true;$("#exportFit").disabled=true;$("#exportQuality").disabled=true;$("#exportFormat").disabled=true;$("#longFormMode").disabled=true;$("#shortFormMode").disabled=true;$("#cancelRender").disabled=false;
-        $("#closeExportDialog").disabled=true;
+        
         updateRenderProgress(0,"Preparing local render…");
         try{
           await activateClip(ranges[0].clipId,ranges[0].start);
@@ -891,15 +891,13 @@
           video.playbackRate=originalPlaybackRate;video.pause();state.exporting=false;
           if(state.musicAudio){state.musicAudio.pause();$("#toggleMusic").textContent="Play";}
           if(restoreClipId&&getClipById(restoreClipId)){try{await activateClip(restoreClipId,restoreTime);}catch(error){setStatus($("#renderStatus"),`Export finished, but the preview could not return to its previous position: ${error.message}`,"error");}}
-          state.busy=false;state.cancelRequested=false;state.ffmpeg=null;$("#renderProgress").hidden=true;$("#cancelRender").disabled=false;$("#closeExportDialog").disabled=false;$("#exportAspect").disabled=false;$("#exportFit").disabled=false;$("#exportQuality").disabled=false;$("#exportFormat").disabled=false;$("#longFormMode").disabled=false;$("#shortFormMode").disabled=false;setLoaded(Boolean(state.clips.length));renderClipList();updateShortFormatStatus();updateAIAvailability();
+          state.busy=false;state.cancelRequested=false;state.ffmpeg=null;$("#renderProgress").hidden=true;$("#cancelRender").disabled=false;$("#exportAspect").disabled=false;$("#exportFit").disabled=false;$("#exportQuality").disabled=false;$("#exportFormat").disabled=false;$("#longFormMode").disabled=false;$("#shortFormMode").disabled=false;setLoaded(Boolean(state.clips.length));renderClipList();updateShortFormatStatus();updateAIAvailability();
         }
       }
       async function exportSelectedRange(){try{const range=getClipRange(),base=state.clips.length>1?"joined-clips":(state.file&&state.file.name||"video").replace(/\.[^.]+$/,""),title=`${base}-${formatTime(range.start,false)}-${formatTime(range.end,false)}`;await renderRange(range.start,range.end,title);}catch(error){const canceled=error.message==="Export canceled.";setStatus($("#renderStatus"),canceled?"Export canceled.":error.message,canceled?"":"error");}}
       $("#renderClip").addEventListener("click",exportSelectedRange);
-      $("#topExport").addEventListener("click",()=>{if(!$("#exportDialog").open){updateExportSummary();$("#exportDialog").showModal();requestAnimationFrame(drawExportPreviewOverlay);}});
-      $("#closeExportDialog").addEventListener("click",()=>$("#exportDialog").close());
-      $("#exportDialog").addEventListener("click",(event)=>{if(event.target===$("#exportDialog")&&!state.busy)$("#exportDialog").close();});
-      document.querySelectorAll(".rail-tab").forEach((button)=>button.addEventListener("click",()=>{
+      $("#topExport").addEventListener("click",()=>{$("#tab-export").click();updateExportSummary();requestAnimationFrame(drawExportPreviewOverlay);});
+      document.querySelectorAll(".rail-tab").forEach((button)=>button.addEventListener("click",()=>{if(button.dataset.tab!=="export"&&(state.exportPreview||$("#exportPreviewVideo").hasAttribute("src")))stopExportPreview(true);
         document.querySelectorAll(".rail-tab").forEach((tab)=>{const active=tab===button;tab.classList.toggle("active",active);tab.setAttribute("aria-selected",String(active));});
         document.querySelectorAll(".drawer-panel").forEach((panel)=>{const active=panel.dataset.panel===button.dataset.tab;panel.hidden=!active;panel.classList.toggle("active",active);});
       }));
