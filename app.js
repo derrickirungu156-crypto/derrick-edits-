@@ -851,7 +851,7 @@
           return new Blob([data],{type:"video/mp4"});
         }catch(error){
           if(state.cancelRequested||error.message==="Export canceled.")throw new Error("Export canceled.");
-          throw new Error(`Local MP4 fallback failed: ${error.message}`);
+          {const missing=/dynamically imported module|Failed to fetch|NetworkError|wasm/i.test(error.message);const sel=$("#exportFormat");if(missing&&sel&&sel.value==="mp4")sel.value="webm";throw new Error(missing?"This browser cannot encode MP4 audio (AAC) directly and the offline converter is not installed. The format was switched to WebM · Fast; press Render again, or use Chrome or Edge on desktop for MP4.":`Local MP4 fallback failed: ${error.message}`);}
         }finally{
           state.ffmpeg=null;if(ffmpeg)ffmpeg.terminate();
         }
