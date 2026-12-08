@@ -616,3 +616,27 @@
 .ai-send{width:auto!important;margin:0}
 @media (max-width:760px){.settings-panel{top:48px;right:8px}}
 @media (prefers-reduced-motion:no-preference){.accent-dot{transition:transform .12s}}
+
+/* ===== Audio editing (v43) ===== */
+.audio-panel:not([hidden]){display:flex;flex-direction:column;gap:10px;overflow:auto;scrollbar-width:thin}
+.audio-group{border:1px solid var(--line);border-radius:10px;background:var(--raised)}
+.audio-group>summary{display:flex;align-items:center;justify-content:space-between;padding:9px 11px;cursor:pointer;font-size:12px;font-weight:650;list-style:none;color:var(--text)}
+.audio-group>summary::-webkit-details-marker{display:none}
+.audio-group>summary::after{content:"▾";color:var(--muted)}
+.audio-group[open]>summary::after{content:"▴"}
+.audio-group>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:10px}
+.audio-group-body{display:grid;gap:10px;padding:2px 11px 12px}
+.audio-group-body .field{margin-top:0}
+#muteSource[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
+.audio-lane .music-clip{pointer-events:auto;cursor:grab;touch-action:none;padding:0 16px;user-select:none;-webkit-user-select:none}
+.audio-lane .music-clip.dragging{cursor:grabbing}
+.audio-lane .music-clip.selected,.audio-lane .music-clip:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.music-clip-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none;flex:1;min-width:0}
+.music-handle{position:absolute;top:0;bottom:0;width:10px;cursor:ew-resize;z-index:3}
+.music-handle::after{content:"";position:absolute;top:22%;bottom:22%;left:3px;width:3px;border-radius:2px;background:currentColor;opacity:.55}
+.music-handle-left{left:0}.music-handle-right{right:0}
+.music-handle:hover::after{opacity:1}
+.music-delete{position:absolute;right:12px;top:50%;transform:translateY(-50%);width:16px;height:16px;padding:0;border:0;border-radius:50%;background:transparent;color:inherit;font-size:10px;line-height:1;cursor:pointer;opacity:.6;z-index:4}
+.music-delete:hover,.music-delete:focus-visible{opacity:1;background:rgba(0,0,0,.18)}
+.audio-lane.has-music:after{display:none}
+.music-actions{flex-wrap:wrap}.music-actions #chooseMusic{flex:1 1 100%;white-space:nowrap}

@@ -107,11 +107,34 @@
           <p class="help">Text is burned into local exports. Auto places captions at the bottom and titles near the top.</p>
           <div class="text-list" id="textList"><div class="empty-list">No captions or text yet.</div></div>
         </section>
-        <section class="drawer-panel" id="panel-audio" role="tabpanel" aria-labelledby="tab-audio" data-panel="audio" hidden>
+        <section class="drawer-panel audio-panel" id="panel-audio" role="tabpanel" aria-labelledby="tab-audio" data-panel="audio" hidden>
           <div class="drawer-heading"><h2>Audio</h2><span class="eyebrow">Local mix</span></div>
-          <div class="field"><label for="sourceVolume">Source volume <output id="sourceVolumeValue">100%</output></label><input id="sourceVolume" type="range" min="0" max="100" value="100" disabled></div>
-          <div class="drawer-subsection"><h3>Find music online</h3><form class="inline music-search" id="musicSearchForm" role="search"><input id="musicQuery" type="search" placeholder="Search free music, e.g. afrobeat or lo-fi" aria-label="Search free music online" autocomplete="off"><button class="button primary" id="musicSearchBtn" type="submit">Search</button></form><div class="status" id="musicSearchStatus" role="status" aria-live="polite"></div><ul class="music-results" id="musicResults" aria-label="Music search results"></ul><p class="help">Creative Commons tracks from Openverse. Using one downloads it to this device. Check each track's licence and credit the creator when it asks for that.</p></div>
-          <div class="drawer-subsection"><h3>Music track</h3><p class="help">Add an audio file to layer music over the source audio. It stays on this device and is included in exports.</p><input class="visually-hidden" id="musicFile" type="file" accept="audio/*"><div class="inline music-actions"><button class="button" id="chooseMusic" type="button">＋ Add music</button><button class="button" id="toggleMusic" type="button" disabled>Play</button><button class="button subtle danger" id="removeMusic" type="button" disabled>Remove</button></div><div class="file-name" id="musicName">No music track</div><div class="inline music-timing"><div class="field" style="flex:1"><label for="musicStart">Starts at (seconds)</label><input class="range-input" id="musicStart" type="text" inputmode="decimal" value="0" aria-label="Seconds into the video when the music starts" disabled></div><div class="field" style="flex:1"><label for="musicBegin">Begin from (seconds)</label><input class="range-input" id="musicBegin" type="text" inputmode="decimal" value="0" aria-label="Seconds into the song where playback begins" disabled></div></div><p class="help">Starts at is when the music comes in on your video. Begin from picks the part of the song that plays.</p><div class="field"><label for="musicVolume">Music volume <output id="musicVolumeValue">50%</output></label><input id="musicVolume" type="range" min="0" max="100" value="50" disabled></div><div class="status" id="audioStatus" role="status" aria-live="polite"></div></div>
+          <details class="audio-group" open>
+            <summary>Original video audio</summary>
+            <div class="audio-group-body">
+              <div class="field"><label for="sourceVolume">Volume <output id="sourceVolumeValue">100%</output></label><input id="sourceVolume" type="range" min="0" max="200" step="1" value="100" disabled aria-describedby="sourceVolumeHelp"></div>
+              <p class="help" id="sourceVolumeHelp">0% is silent and 200% doubles the original sound. Very high values can distort.</p>
+              <button class="button" id="muteSource" type="button" aria-pressed="false">Mute original</button>
+            </div>
+          </details>
+          <details class="audio-group" open>
+            <summary>Background audio</summary>
+            <div class="audio-group-body">
+              <p class="help">Add music or a voiceover. It stays on this device and is mixed into exports.</p>
+              <input class="visually-hidden" id="musicFile" type="file" accept=".mp3,.wav,.m4a,.aac,audio/mpeg,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/aac">
+              <div class="inline music-actions"><button class="button primary" id="chooseMusic" type="button">＋ Import audio</button><button class="button" id="toggleMusic" type="button" disabled>Play</button><button class="button subtle danger" id="removeMusic" type="button" disabled>Remove</button></div>
+              <div class="file-name" id="musicName">No audio imported · MP3, WAV, M4A or AAC</div>
+              <div class="field"><label for="musicVolume">Volume <output id="musicVolumeValue">50%</output></label><input id="musicVolume" type="range" min="0" max="100" value="50" disabled></div>
+              <div class="inline music-timing"><div class="field" style="flex:1"><label for="musicFadeIn">Fade in (seconds)</label><input class="range-input" id="musicFadeIn" type="text" inputmode="decimal" value="0" disabled></div><div class="field" style="flex:1"><label for="musicFadeOut">Fade out (seconds)</label><input class="range-input" id="musicFadeOut" type="text" inputmode="decimal" value="0" disabled></div></div>
+              <div class="inline music-timing"><div class="field" style="flex:1"><label for="musicStart">Starts at (seconds)</label><input class="range-input" id="musicStart" type="text" inputmode="decimal" value="0" aria-label="Seconds into the video when the audio starts" disabled></div><div class="field" style="flex:1"><label for="musicBegin">Begin from (seconds)</label><input class="range-input" id="musicBegin" type="text" inputmode="decimal" value="0" aria-label="Seconds into the audio file where playback begins" disabled></div></div>
+              <p class="help">Drag the clip on the timeline to move it, drag its edges to trim, or press Delete to remove it.</p>
+              <div class="status" id="audioStatus" role="status" aria-live="polite"></div>
+            </div>
+          </details>
+          <details class="audio-group">
+            <summary>Find free music online</summary>
+            <div class="audio-group-body"><form class="inline music-search" id="musicSearchForm" role="search"><input id="musicQuery" type="search" placeholder="Search free music, e.g. afrobeat or lo-fi" aria-label="Search free music online" autocomplete="off"><button class="button primary" id="musicSearchBtn" type="submit">Search</button></form><div class="status" id="musicSearchStatus" role="status" aria-live="polite"></div><ul class="music-results" id="musicResults" aria-label="Music search results"></ul><p class="help">Creative Commons tracks from Openverse. Using one downloads it to this device. Check each track's licence and credit the creator when it asks for that.</p></div>
+          </details>
         </section>
         <section class="drawer-panel" id="panel-color" role="tabpanel" aria-labelledby="tab-color" data-panel="color" hidden>
           <div class="drawer-heading"><h2>Color</h2><span class="eyebrow">Preview &amp; export</span></div>
@@ -254,8 +277,8 @@
           <div class="timeline-ruler" id="timeRuler" aria-hidden="true"></div>
           <div class="timeline-row"><span class="track-label">Text</span><div class="timeline-lane text-lane" id="textLane" aria-label="Caption and text overlays"></div></div>
           <div class="timeline-row"><span class="track-label">Video</span><div class="timeline-track" id="timelineTrack" aria-label="Video edit timeline"><div class="timeline-segments" id="timelineSegments"></div><div class="timeline-selection" id="timelineSelection" hidden></div><div class="timeline-playhead" id="timelinePlayhead"></div></div></div>
-          <div class="timeline-row"><span class="track-label">Audio</span><div class="timeline-lane audio-lane" id="audioLane" aria-label="Music track"></div></div>
           <div class="timeline-row"><span class="track-label">Markers</span><div class="timeline-lane" id="markerLane" aria-label="Markers and tracked points"></div></div>
+          <div class="timeline-row"><span class="track-label">Audio</span><div class="timeline-lane audio-lane" id="audioLane" aria-label="Background audio track"></div></div>
         </div>
       </div>
       <div class="timeline-footer"><span class="help">Click to seek · Space play/pause · S split · M marker · ←/→ frame step</span><div class="marker-list" id="markerList"><div class="empty-list">Markers you add will appear here.</div></div></div>

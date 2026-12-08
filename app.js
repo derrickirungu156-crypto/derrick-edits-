@@ -3,7 +3,7 @@
       const $ = (selector) => document.querySelector(selector);
       const video = $("#video"), overlay = $("#overlay"), ctx = overlay.getContext("2d");
       const layout = $(".layout");
-      const state = {url:null,file:null,downloadUrl:null,loaded:false,clips:[],activeClipId:null,mediaClipId:null,sourceLoadToken:0,switchingClip:false,audioContext:null,audioSource:null,audioSourceGain:null,audioDestination:null,musicUrl:null,musicFile:null,musicAudio:null,musicSource:null,musicGain:null,segments:[],markers:[],notes:[],tracks:[],measurements:[],texts:[],tool:"select",measureStart:null,selectedAnnotation:null,shorts:[],clipPreview:null,exportPreview:null,cropOffsetX:0,cropPointer:null,suppressOverlayClick:false,busy:false,exporting:false,cancelRequested:false,ffmpeg:null,frameRate:30,timelineZoom:1,snapEnabled:true,rippleEnabled:true,sourceVolume:1,musicVolume:.5,undoStack:[],redoStack:[]};
+      const state = {url:null,file:null,downloadUrl:null,loaded:false,clips:[],activeClipId:null,mediaClipId:null,sourceLoadToken:0,switchingClip:false,audioContext:null,audioSource:null,audioSourceGain:null,audioDestination:null,musicUrl:null,musicFile:null,musicAudio:null,musicSource:null,musicGain:null,segments:[],markers:[],notes:[],tracks:[],measurements:[],texts:[],tool:"select",measureStart:null,selectedAnnotation:null,shorts:[],clipPreview:null,exportPreview:null,cropOffsetX:0,cropPointer:null,suppressOverlayClick:false,busy:false,exporting:false,cancelRequested:false,ffmpeg:null,frameRate:30,timelineZoom:1,snapEnabled:true,rippleEnabled:true,sourceVolume:1,sourceMuted:false,musicVolume:.5,musicEnd:null,musicFadeIn:0,musicFadeOut:0,musicStopTimer:null,musicSelected:false,undoStack:[],redoStack:[]};
       const formatTime = (seconds, millis) => {
         if (!Number.isFinite(seconds)) return millis ? "00:00:00.000" : "00:00";
         const totalMs = Math.max(0,Math.round(seconds*1000)), hours=Math.floor(totalMs/3600000), minutes=Math.floor((totalMs%3600000)/60000), secs=Math.floor((totalMs%60000)/1000), ms=totalMs%1000;
@@ -337,10 +337,51 @@
         const textLane=$("#textLane");textLane.replaceChildren();
         state.texts.forEach((item)=>state.segments.filter((segment)=>segment.clipId===item.clipId).forEach((segment)=>{const start=Math.max(item.start,segment.start),end=Math.min(item.end,segment.end);if(end<=start||!total)return;const position=sourceToSequenceTime(start,item.clipId);if(position===null)return;const block=document.createElement("button");block.type="button";block.className=`timeline-text-overlay${item.kind==="title"?" title-overlay":""}`;if(state.selectedAnnotation&&state.selectedAnnotation.type==="text"&&state.selectedAnnotation.id===item.id)block.classList.add("selected");block.style.left=`${position/total*100}%`;block.style.width=`${(end-start)/total*100}%`;block.title=`${item.kind==="caption"?"Caption":"On-screen text"} · ${formatTime(start,true)}`;const label=document.createElement("span");label.textContent=item.text;block.append(label);block.addEventListener("click",(event)=>{event.stopPropagation();selectCanvasItem("text",item.id);activateClip(item.clipId,start).catch((error)=>toast(error.message));});textLane.append(block);}));
         const audioLane=$("#audioLane");audioLane.replaceChildren();audioLane.classList.toggle("has-music",Boolean(state.musicFile));
-        if(state.musicFile&&total){const musicBlock=document.createElement("div");musicBlock.className="music-clip";musicBlock.textContent=state.musicFile.name;musicBlock.title=`${state.musicFile.name} · ${formatTimelineSeconds(state.musicAudio&&Number.isFinite(state.musicAudio.duration)?state.musicAudio.duration:0)}`;{const startPct=Math.min(95,Math.max(0,(state.musicStart||0)/total*100)),trackLength=state.musicAudio&&Number.isFinite(state.musicAudio.duration)?Math.max(.1,state.musicAudio.duration-getMusicBegin()):total;musicBlock.style.marginLeft=`${startPct}%`;musicBlock.style.width=`${Math.min(100-startPct,trackLength/total*100)}%`;}audioLane.append(musicBlock);}
+        if(state.musicFile&&total)audioLane.append(buildMusicBlock(total));
         $("#durationLabel").textContent=formatTimelineSeconds(total);$("#seek").max=String(total);updateTimelineSelection();updateTimelineCursor();
         $("#markerList").innerHTML=state.markers.length?state.markers.map((x,i)=>`<div class="list-row"><span class="list-main">${safeText(x.label||`Marker ${i+1}`)}</span><span class="list-meta">${formatTime(x.time,true)}</span><button class="text-button" data-jump="${x.time}" data-clip-id="${x.clipId}">Go</button></div>`).join(""):'<div class="empty-list">Markers you add will appear here.</div>';
         $("#markerList").querySelectorAll("[data-jump]").forEach((b)=>b.addEventListener("click",()=>activateClip(b.dataset.clipId,Number(b.dataset.jump)).catch((error)=>toast(error.message))));
+      }
+      function buildMusicBlock(total){
+        const length=state.musicAudio&&Number.isFinite(state.musicAudio.duration)?getMusicLength():total;
+        const block=document.createElement("div");block.className=`music-clip${state.musicSelected?" selected":""}`;block.tabIndex=0;block.setAttribute("role","slider");
+        block.setAttribute("aria-label",`Background audio ${state.musicFile.name}. Arrow keys move it, Delete removes it.`);block.setAttribute("aria-valuemin","0");block.setAttribute("aria-valuemax",String(Math.round(total*100)/100));block.setAttribute("aria-valuenow",String(Math.round((state.musicStart||0)*100)/100));
+        const startPct=Math.min(98,Math.max(0,(state.musicStart||0)/total*100));block.style.left=`${startPct}%`;block.style.width=`${Math.max(1,Math.min(100-startPct,length/total*100))}%`;
+        block.title=`${state.musicFile.name} · starts ${formatTimelineSeconds(state.musicStart||0)} · ${formatTimelineSeconds(length)} long`;
+        const label=document.createElement("span");label.className="music-clip-name";label.textContent=state.musicFile.name;
+        const left=document.createElement("span");left.className="music-handle music-handle-left";left.setAttribute("aria-hidden","true");
+        const right=document.createElement("span");right.className="music-handle music-handle-right";right.setAttribute("aria-hidden","true");
+        const del=document.createElement("button");del.type="button";del.className="music-delete";del.textContent="✕";del.setAttribute("aria-label","Delete background audio");del.title="Delete audio";
+        del.addEventListener("pointerdown",(e)=>e.stopPropagation());del.addEventListener("click",(e)=>{e.stopPropagation();$("#removeMusic").click();});
+        block.append(left,label,del,right);
+        const lane=$("#audioLane"),secondsPerPixel=()=>total/Math.max(1,lane.getBoundingClientRect().width);
+        const round=(v)=>Math.round(v*1000)/1000;
+        function begin(mode,event){
+          event.preventDefault();event.stopPropagation();block.setPointerCapture(event.pointerId);state.musicSelected=true;block.classList.add("selected","dragging");
+          const origin={x:event.clientX,start:state.musicStart||0,begin:getMusicBegin(),end:getMusicEnd()},duration=state.musicAudio.duration;
+          const move=(e)=>{
+            const dt=(e.clientX-origin.x)*secondsPerPixel();
+            if(mode==="move"){state.musicStart=round(Math.min(Math.max(0,origin.start+dt),Math.max(0,total-.1)));}
+            else if(mode==="left"){let d=Math.min(Math.max(dt,-origin.begin),origin.end-.1-origin.begin);d=Math.max(d,-origin.start);state.musicBegin=round(origin.begin+d);state.musicStart=round(origin.start+d);}
+            else{const maxEnd=Math.min(duration,origin.begin+Math.max(.1,total-origin.start));state.musicEnd=round(Math.min(Math.max(origin.end+dt,origin.begin+.1),maxEnd));}
+            clampFades();syncMusicInputs();
+            const len=getMusicLength(),pct=Math.min(98,Math.max(0,state.musicStart/total*100));block.style.left=`${pct}%`;block.style.width=`${Math.max(1,Math.min(100-pct,len/total*100))}%`;
+          };
+          const up=()=>{block.removeEventListener("pointermove",move);block.removeEventListener("pointerup",up);block.removeEventListener("pointercancel",up);renderTimeline();const el=$("#audioLane .music-clip");if(el)el.focus({preventScroll:true});};
+          block.addEventListener("pointermove",move);block.addEventListener("pointerup",up);block.addEventListener("pointercancel",up);
+        }
+        left.addEventListener("pointerdown",(e)=>begin("left",e));right.addEventListener("pointerdown",(e)=>begin("right",e));
+        block.addEventListener("pointerdown",(e)=>{if(e.target===block||e.target===label)begin("move",e);});
+        block.addEventListener("keydown",(e)=>{
+          const step=e.shiftKey?1:.1;
+          if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();state.musicStart=round(Math.min(Math.max(0,(state.musicStart||0)+(e.key==="ArrowLeft"?-step:step)),Math.max(0,total-.1)));syncMusicInputs();renderTimeline();const el=$("#audioLane .music-clip");if(el)el.focus({preventScroll:true});}
+          else if(e.key==="Delete"||e.key==="Backspace"){e.preventDefault();e.stopPropagation();$("#removeMusic").click();}
+        });
+        return block;
+      }
+      function syncMusicInputs(){
+        $("#musicStart").value=String(Math.round((state.musicStart||0)*1000)/1000);$("#musicBegin").value=String(Math.round(getMusicBegin()*1000)/1000);
+        $("#musicFadeIn").value=String(Math.round(state.musicFadeIn*100)/100);$("#musicFadeOut").value=String(Math.round(state.musicFadeOut*100)/100);
       }
       function updateTimelineCursor(){const total=sequenceDuration(),position=sourceToSequenceTime(video.currentTime,state.activeClipId);$("#timelinePlayhead").style.left=`${total?Math.min(100,(position===null?total:position)/total*100):0}%`;}
       function updateTimelineSelection(){
@@ -454,7 +495,7 @@
         const tick=()=>{frameLoopActive=false;if(video.paused||video.ended)return;updateTime();startFrameLoop();};
         if(typeof video.requestVideoFrameCallback==="function")video.requestVideoFrameCallback(tick);else requestAnimationFrame(tick);
       }
-      video.addEventListener("timeupdate",updateTime);video.addEventListener("playing",startFrameLoop);video.addEventListener("seeked",updateTime);video.addEventListener("ended",updateTime);video.addEventListener("play",()=>{$("#playPause").textContent="Ⅱ";startFrameLoop();});video.addEventListener("pause",()=>{$("#playPause").textContent="▶";});video.addEventListener("error",()=>toast("This browser could not decode the selected video."));window.addEventListener("resize",resizeOverlay);
+      video.addEventListener("timeupdate",updateTime);video.addEventListener("playing",startFrameLoop);video.addEventListener("seeked",updateTime);video.addEventListener("ended",updateTime);video.addEventListener("play",()=>{$("#playPause").textContent="Ⅱ";startFrameLoop();syncMusicToVideo();});video.addEventListener("pause",()=>{$("#playPause").textContent="▶";if(!state.exporting&&!state.busy&&!state.clipPreview&&state.musicAudio)stopMusic();});video.addEventListener("seeked",()=>{if(!video.paused)syncMusicToVideo();});video.addEventListener("error",()=>toast("This browser could not decode the selected video."));window.addEventListener("resize",resizeOverlay);
       $("#playPause").addEventListener("click",()=>video.paused?video.play().catch((error)=>toast(error.message)):video.pause());$("#stepBack").addEventListener("click",()=>{video.pause();seekSequenceTime(Math.max(0,getCurrentSequenceTime()-1/state.frameRate));});$("#stepForward").addEventListener("click",()=>{video.pause();seekSequenceTime(Math.min(sequenceDuration(),getCurrentSequenceTime()+1/state.frameRate));});$("#playbackRate").addEventListener("change",(e)=>{video.playbackRate=Number(e.target.value);});$("#frameRate").addEventListener("change",(e)=>{state.frameRate=Number(e.target.value);updateExportSummary();});if($("#exportFps"))$("#exportFps").addEventListener("change",updateExportSummary);$("#seek").addEventListener("input",(e)=>seekSequenceTime(Number(e.target.value)));
       document.querySelectorAll(".aspect-button").forEach((button)=>button.addEventListener("click",()=>{if(state.busy)return;$("#exportAspect").value=button.dataset.aspect;updateExportDimensions();updateShortFormatStatus();}));
       $("#safeZoneToggle").addEventListener("change",drawOverlay);
@@ -625,7 +666,7 @@
         if(!AudioContextType)throw new Error("This browser does not support local audio mixing for a joined export.");
         if(!state.audioContext){
           const audioContext=new AudioContextType(),source=audioContext.createMediaElementSource(video),sourceGain=audioContext.createGain(),destination=audioContext.createMediaStreamDestination();
-          sourceGain.gain.value=state.sourceVolume;video.volume=1;source.connect(sourceGain);sourceGain.connect(audioContext.destination);sourceGain.connect(destination);
+          sourceGain.gain.value=state.sourceMuted?0:state.sourceVolume;video.volume=1;source.connect(sourceGain);sourceGain.connect(audioContext.destination);sourceGain.connect(destination);
           state.audioContext=audioContext;state.audioSource=source;state.audioSourceGain=sourceGain;state.audioDestination=destination;
         }
         if(state.musicAudio&&!state.musicSource){
@@ -634,16 +675,41 @@
         }
         return state.audioContext;
       }
+      function getMusicBegin(){const audio=state.musicAudio;if(!audio||!Number.isFinite(audio.duration))return 0;return Math.min(Math.max(0,state.musicBegin||0),Math.max(0,audio.duration-.1));}
+      function getMusicEnd(){const audio=state.musicAudio;if(!audio||!Number.isFinite(audio.duration))return 0;const end=state.musicEnd===null||state.musicEnd===undefined?audio.duration:state.musicEnd;return Math.min(audio.duration,Math.max(getMusicBegin()+.1,end));}
+      function getMusicLength(){return Math.max(0,getMusicEnd()-getMusicBegin());}
+      function applySourceGain(){
+        const value=state.sourceMuted?0:state.sourceVolume;
+        if(state.audioSourceGain)state.audioSourceGain.gain.value=value;else video.volume=Math.min(1,value);
+      }
+      function clampFades(){const length=getMusicLength();state.musicFadeIn=Math.min(Math.max(0,state.musicFadeIn||0),length);state.musicFadeOut=Math.min(Math.max(0,state.musicFadeOut||0),Math.max(0,length-state.musicFadeIn));}
+      function applyMusicEnvelope(offset){
+        const gain=state.musicGain&&state.audioContext?state.musicGain.gain:null;if(!gain)return;
+        clampFades();const length=getMusicLength(),fadeIn=state.musicFadeIn,fadeOut=state.musicFadeOut,volume=state.musicVolume,now=state.audioContext.currentTime;
+        const level=(t)=>volume*Math.min(fadeIn>0?t/fadeIn:1,fadeOut>0?(length-t)/fadeOut:1,1);
+        gain.cancelScheduledValues(now);gain.setValueAtTime(Math.max(0,level(offset)),now);
+        if(fadeIn>0&&offset<fadeIn)gain.linearRampToValueAtTime(volume,now+(fadeIn-offset));
+        if(fadeOut>0){const outStart=length-fadeOut;if(offset<outStart){gain.setValueAtTime(volume,now+(outStart-offset));}gain.linearRampToValueAtTime(0,now+Math.max(0,length-offset));}
+      }
+      function stopMusic(){clearTimeout(state.musicTimer);clearTimeout(state.musicStopTimer);if(state.musicAudio)state.musicAudio.pause();}
+      function playMusicFrom(offset){
+        const audio=state.musicAudio;if(!audio)return;
+        try{ensureAudioGraph().resume().catch(()=>{});}catch(error){/* plain element playback still works without the mixing graph */}
+        const begin=getMusicBegin(),length=getMusicLength();
+        if(offset>=length){stopMusic();return;}
+        clearTimeout(state.musicStopTimer);audio.currentTime=begin+Math.max(0,offset);
+        audio.play().then(()=>applyMusicEnvelope(Math.max(0,offset))).catch((error)=>setStatus($("#audioStatus"),`Music playback failed: ${error.message}`,"error"));
+        applyMusicEnvelope(Math.max(0,offset));
+        state.musicStopTimer=setTimeout(()=>{if(state.musicAudio===audio&&audio.currentTime>=getMusicEnd()-.08){audio.pause();$("#toggleMusic").textContent="Play";}},Math.max(0,(length-offset)*1000)+60);
+      }
       function startMusicAt(sequenceTime){
         const audio=state.musicAudio;if(!audio||!Number.isFinite(audio.duration)||audio.duration<=0)return;
-        clearTimeout(state.musicTimer);
-        const begin=getMusicBegin(),span=Math.max(.1,audio.duration-begin),relative=sequenceTime-(state.musicStart||0);
-        const play=(offset)=>{audio.currentTime=begin+(offset%span);audio.play().catch((error)=>setStatus($("#audioStatus"),`Music playback failed: ${error.message}`,"error"));};
-        if(relative>=0){play(relative);return;}
+        clearTimeout(state.musicTimer);clearTimeout(state.musicStopTimer);
+        const relative=sequenceTime-(state.musicStart||0);
+        if(relative>=0){playMusicFrom(relative);return;}
         audio.pause();
-        state.musicTimer=setTimeout(()=>{if(state.musicAudio===audio&&(!video.paused||!$("#exportPreviewVideo").paused||state.exporting))play(0);},-relative*1000);
+        state.musicTimer=setTimeout(()=>{if(state.musicAudio===audio&&(!video.paused||!$("#exportPreviewVideo").paused||state.exporting))playMusicFrom(0);},-relative*1000);
       }
-      function getMusicBegin(){const audio=state.musicAudio;if(!audio||!Number.isFinite(audio.duration))return 0;return Math.min(Math.max(0,state.musicBegin||0),Math.max(0,audio.duration-.1));}
       function getAudioCaptureTrack(){
         const audioContext=ensureAudioGraph();
         return audioContext.resume().then(()=>{
@@ -912,29 +978,42 @@
       $("#timelineZoom").addEventListener("input",(event)=>{state.timelineZoom=Number(event.target.value);renderTimeline();});
       $("#snapToggle").addEventListener("click",()=>{state.snapEnabled=!state.snapEnabled;$("#snapToggle").classList.toggle("active",state.snapEnabled);$("#snapToggle").setAttribute("aria-pressed",String(state.snapEnabled));});
       $("#rippleToggle").addEventListener("click",()=>{state.rippleEnabled=!state.rippleEnabled;$("#rippleToggle").classList.toggle("active",state.rippleEnabled);$("#rippleToggle").setAttribute("aria-pressed",String(state.rippleEnabled));$("#rippleToggle").textContent=state.rippleEnabled?"Ripple":"No ripple";$("#rippleToggle").title=state.rippleEnabled?"Ripple delete closes the gap after deleting a piece.":"Gap-preserving deletion is not supported; Delete is disabled in this mode.";$("#deleteSegment").disabled=!state.loaded||state.busy||!state.rippleEnabled;});
-      $("#sourceVolume").addEventListener("input",(event)=>{state.sourceVolume=Number(event.target.value)/100;$("#sourceVolumeValue").value=`${event.target.value}%`;if(state.audioSourceGain)state.audioSourceGain.gain.value=state.sourceVolume;else video.volume=state.sourceVolume;});
-      $("#musicVolume").addEventListener("input",(event)=>{state.musicVolume=Number(event.target.value)/100;$("#musicVolumeValue").value=`${event.target.value}%`;if(state.musicGain)state.musicGain.gain.value=state.musicVolume;if(state.musicAudio&&!state.musicSource)state.musicAudio.volume=state.musicVolume;});
+      function syncSourceAudioUI(){
+        const percent=Math.round(state.sourceVolume*100);$("#sourceVolume").value=String(percent);$("#sourceVolumeValue").value=state.sourceMuted?"Muted":`${percent}%`;
+        const mute=$("#muteSource");mute.setAttribute("aria-pressed",String(state.sourceMuted));mute.textContent=state.sourceMuted?"Unmute original":"Mute original";
+      }
+      $("#sourceVolume").addEventListener("input",(event)=>{state.sourceVolume=Number(event.target.value)/100;if(state.sourceMuted&&state.sourceVolume>0)state.sourceMuted=false;try{if(state.sourceVolume>1)ensureAudioGraph().resume().catch(()=>{});}catch(error){/* over 100% needs the mixer */}applySourceGain();syncSourceAudioUI();});
+      $("#muteSource").addEventListener("click",()=>{state.sourceMuted=!state.sourceMuted;applySourceGain();syncSourceAudioUI();});
+      $("#musicVolume").addEventListener("input",(event)=>{state.musicVolume=Number(event.target.value)/100;$("#musicVolumeValue").value=`${event.target.value}%`;if(state.musicAudio&&!state.musicSource)state.musicAudio.volume=state.musicVolume;if(state.musicGain){if(state.musicAudio&&!state.musicAudio.paused)applyMusicEnvelope(Math.max(0,state.musicAudio.currentTime-getMusicBegin()));else state.musicGain.gain.value=state.musicVolume;}});
       $("#chooseMusic").addEventListener("click",()=>$("#musicFile").click());
       function loadMusicFile(file,label){
         clearTimeout(state.musicTimer);
         if(state.musicAudio){state.musicAudio.pause();state.musicAudio.removeAttribute("src");state.musicAudio.load();}
         if(state.musicSource)state.musicSource.disconnect();if(state.musicGain)state.musicGain.disconnect();state.musicSource=null;state.musicGain=null;
         if(state.musicUrl)URL.revokeObjectURL(state.musicUrl);
-        state.musicStart=0;state.musicBegin=0;$("#musicStart").value="0";$("#musicBegin").value="0";
+        state.musicStart=0;state.musicBegin=0;state.musicEnd=null;state.musicSelected=false;$("#musicStart").value="0";$("#musicBegin").value="0";
         state.musicUrl=URL.createObjectURL(file);state.musicFile=file;const audio=new Audio(state.musicUrl);state.musicAudio=audio;audio.volume=state.musicVolume;audio.addEventListener("loadedmetadata",renderTimeline,{once:true});
-        audio.addEventListener("ended",()=>{if(state.musicAudio===audio){audio.currentTime=getMusicBegin();audio.play().catch(()=>{});}});
+        audio.addEventListener("ended",()=>{if(state.musicAudio===audio)$("#toggleMusic").textContent="Play";});
         if(state.audioContext)ensureAudioGraph();
-        $("#musicName").textContent=label||file.name;$("#toggleMusic").disabled=false;$("#removeMusic").disabled=false;$("#musicStart").disabled=false;$("#musicBegin").disabled=false;$("#musicVolume").disabled=false;renderTimeline();
+        $("#musicName").textContent=label||file.name;$("#toggleMusic").disabled=false;$("#removeMusic").disabled=false;$("#musicStart").disabled=false;$("#musicBegin").disabled=false;$("#musicVolume").disabled=false;$("#musicFadeIn").disabled=false;$("#musicFadeOut").disabled=false;renderTimeline();
       }
       $("#musicFile").addEventListener("change",(event)=>{
         const file=event.target.files&&event.target.files[0];event.target.value="";
-        if(!file)return;if(!file.type.startsWith("audio/")){setStatus($("#audioStatus"),"Choose a supported audio file.","error");return;}
-        loadMusicFile(file);setStatus($("#audioStatus"),"Music is local to this browser session and will be included in exports.","success");
+        if(!file)return;if(!file.type.startsWith("audio/")&&!/\.(mp3|wav|m4a|aac)$/i.test(file.name)){setStatus($("#audioStatus"),"Choose an MP3, WAV, M4A or AAC file.","error");return;}
+        loadMusicFile(file);setStatus($("#audioStatus"),"Audio imported. Drag it on the timeline to place it; it stays on this device and is mixed into exports.","success");
       });
       function readMusicTime(input,max){const value=Number(String(input.value).replace(",","."));return Number.isFinite(value)?Math.min(Math.max(0,value),max):0;}
       $("#musicStart").addEventListener("change",()=>{state.musicStart=readMusicTime($("#musicStart"),Math.max(0,sequenceDuration()-.1));$("#musicStart").value=String(Math.round(state.musicStart*1000)/1000);renderTimeline();});
-      $("#musicBegin").addEventListener("change",()=>{const length=state.musicAudio&&Number.isFinite(state.musicAudio.duration)?state.musicAudio.duration:0;state.musicBegin=readMusicTime($("#musicBegin"),Math.max(0,length-.1));$("#musicBegin").value=String(Math.round(state.musicBegin*1000)/1000);renderTimeline();});
+      $("#musicBegin").addEventListener("change",()=>{const length=state.musicAudio&&Number.isFinite(state.musicAudio.duration)?state.musicAudio.duration:0;state.musicBegin=readMusicTime($("#musicBegin"),Math.max(0,length-.1));$("#musicBegin").value=String(Math.round(state.musicBegin*1000)/1000);if(state.musicEnd!==null&&state.musicEnd<state.musicBegin+.1)state.musicEnd=null;clampFades();renderTimeline();});
+      function readFade(input){const v=Number(String(input.value).replace(",","."));return Number.isFinite(v)?Math.max(0,v):0;}
+      $("#musicFadeIn").addEventListener("change",()=>{state.musicFadeIn=readFade($("#musicFadeIn"));clampFades();$("#musicFadeIn").value=String(Math.round(state.musicFadeIn*100)/100);$("#musicFadeOut").value=String(Math.round(state.musicFadeOut*100)/100);renderTimeline();});
+      $("#musicFadeOut").addEventListener("change",()=>{state.musicFadeOut=readFade($("#musicFadeOut"));clampFades();$("#musicFadeOut").value=String(Math.round(state.musicFadeOut*100)/100);renderTimeline();});
       let musicPreview=null,musicSearchToken=0;
+      function syncMusicToVideo(){
+        if(!state.musicAudio||state.exporting||state.busy||state.switchingClip)return;
+        const position=sourceToSequenceTime(video.currentTime,state.activeClipId);if(position===null)return;
+        startMusicAt(position);
+      }
       function stopMusicPreview(){if(musicPreview){musicPreview.audio.pause();musicPreview.button.textContent="▶ Preview";musicPreview=null;}}
       function formatTrackLength(ms){const total=Math.round(Number(ms)/1000);return Number.isFinite(total)&&total>0?`${Math.floor(total/60)}:${String(total%60).padStart(2,"0")}`:"";}
       async function useOnlineTrack(track,button){
@@ -988,14 +1067,16 @@
       });
       $("#toggleMusic").addEventListener("click",()=>{
         if(!state.musicAudio)return;
-        if(state.musicAudio.paused){if(state.musicAudio.currentTime<getMusicBegin())state.musicAudio.currentTime=getMusicBegin();state.musicAudio.play().then(()=>{$("#toggleMusic").textContent="Pause";}).catch((error)=>setStatus($("#audioStatus"),`Music playback failed: ${error.message}`,"error"));}
-        else{state.musicAudio.pause();$("#toggleMusic").textContent="Play";}
+        if(state.musicAudio.paused){
+          const begin=getMusicBegin();let offset=state.musicAudio.currentTime-begin;if(offset<0||offset>=getMusicLength()-.05)offset=0;
+          playMusicFrom(offset);$("#toggleMusic").textContent="Pause";
+        }else{stopMusic();$("#toggleMusic").textContent="Play";}
       });
       $("#removeMusic").addEventListener("click",()=>{
         if(state.musicAudio){state.musicAudio.pause();state.musicAudio.removeAttribute("src");state.musicAudio.load();}
         if(state.musicUrl)URL.revokeObjectURL(state.musicUrl);
         if(state.musicSource)state.musicSource.disconnect();if(state.musicGain)state.musicGain.disconnect();
-        state.musicAudio=null;state.musicFile=null;state.musicUrl=null;state.musicSource=null;state.musicGain=null;clearTimeout(state.musicTimer);state.musicStart=0;state.musicBegin=0;$("#musicStart").value="0";$("#musicBegin").value="0";$("#musicStart").disabled=true;$("#musicBegin").disabled=true;
+        state.musicAudio=null;state.musicFile=null;state.musicUrl=null;state.musicSource=null;state.musicGain=null;clearTimeout(state.musicTimer);clearTimeout(state.musicStopTimer);state.musicStart=0;state.musicBegin=0;state.musicEnd=null;state.musicSelected=false;$("#musicFadeIn").disabled=true;$("#musicFadeOut").disabled=true;$("#musicStart").value="0";$("#musicBegin").value="0";$("#musicStart").disabled=true;$("#musicBegin").disabled=true;
         $("#musicName").textContent="No music track";$("#toggleMusic").disabled=true;$("#toggleMusic").textContent="Play";$("#removeMusic").disabled=true;setStatus($("#audioStatus"),"Music track removed.","");renderTimeline();
       });
       ["colorBrightness","colorContrast","colorSaturation"].forEach((id)=>$(`#${id}`).addEventListener("input",applyColorAdjustments));
@@ -1227,7 +1308,8 @@
         return{v:1,savedAt:Date.now(),activeClipId:state.activeClipId,
           clips:state.clips.map((clip)=>({id:clip.id,name:clip.file.name,type:clip.file.type,duration:clip.duration,width:clip.width,height:clip.height})),
           edit:{segments:edit.segments,markers:edit.markers,notes:edit.notes,tracks:edit.tracks,measurements:edit.measurements,texts:edit.texts,inPoint:edit.inPoint,outPoint:edit.outPoint},
-          music:state.musicFile?{name:state.musicFile.name,type:state.musicFile.type,start:state.musicStart||0,begin:state.musicBegin||0,volume:state.musicVolume,label:$("#musicName").textContent}:null};
+          music:state.musicFile?{name:state.musicFile.name,type:state.musicFile.type,start:state.musicStart||0,begin:state.musicBegin||0,end:state.musicEnd,fadeIn:state.musicFadeIn,fadeOut:state.musicFadeOut,volume:state.musicVolume,label:$("#musicName").textContent}:null,
+          source:{volume:state.sourceVolume,muted:state.sourceMuted}};
       }
       async function autosaveTick(){
         if(autosaveStopped||autosaveRestoring||autosaveSaving||!state.loaded||state.busy||state.exporting||!state.clips.length||!state.clips.every((clip)=>Number.isFinite(clip.duration)))return;
@@ -1267,7 +1349,8 @@
           state.segments=keep(meta.edit.segments);if(!state.segments.length)state.segments=state.clips.map((clip)=>({clipId:clip.id,start:0,end:clip.duration}));
           state.markers=keep(meta.edit.markers);state.notes=keep(meta.edit.notes);state.tracks=keep(meta.edit.tracks);state.measurements=keep(meta.edit.measurements);state.texts=keep(meta.edit.texts);
           $("#inPoint").value=meta.edit.inPoint;$("#outPoint").value=meta.edit.outPoint;
-          if(meta.music){const blob=await sessionDb.get("files","music");if(blob){loadMusicFile(new File([blob],meta.music.name,{type:meta.music.type||blob.type||"audio/mpeg"}),meta.music.label);state.musicStart=meta.music.start;state.musicBegin=meta.music.begin;state.musicVolume=meta.music.volume;$("#musicStart").value=String(meta.music.start);$("#musicBegin").value=String(meta.music.begin);$("#musicVolume").value=String(Math.round(meta.music.volume*100));$("#musicVolumeValue").value=`${Math.round(meta.music.volume*100)}%`;}}
+          if(meta.music){const blob=await sessionDb.get("files","music");if(blob){loadMusicFile(new File([blob],meta.music.name,{type:meta.music.type||blob.type||"audio/mpeg"}),meta.music.label);state.musicStart=meta.music.start;state.musicBegin=meta.music.begin;state.musicVolume=meta.music.volume;$("#musicStart").value=String(meta.music.start);$("#musicBegin").value=String(meta.music.begin);$("#musicVolume").value=String(Math.round(meta.music.volume*100));$("#musicVolumeValue").value=`${Math.round(meta.music.volume*100)}%`;state.musicEnd=meta.music.end===undefined?null:meta.music.end;state.musicFadeIn=meta.music.fadeIn||0;state.musicFadeOut=meta.music.fadeOut||0;syncMusicInputs();}}
+          if(meta.source){state.sourceVolume=meta.source.volume;state.sourceMuted=Boolean(meta.source.muted);applySourceGain();syncSourceAudioUI();}
           adjustTimelineRange();renderClipList();renderNotes();renderTracks();renderTexts();renderTimeline();updateShortFormatStatus();updateExportDimensions();updateAIAvailability();updateExportSummary();
           autosaveSignature="";autosaveFilesKey=state.clips.map((clip)=>`${clip.id}:${clip.file.size}`).join(",")+"|"+(state.musicFile?`${state.musicFile.name}:${state.musicFile.size}`:"");
           setStatus($("#clipStatus"),"Session restored.","success");

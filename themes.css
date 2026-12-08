@@ -120,6 +120,7 @@
 :root[data-theme="dark"] .rail-tab.active{background:#151917;border-color:#a6b2ac}
 :root[data-theme="dark"] .resolution-pill{background:#121413}
 :root[data-theme="dark"] .restore-banner{background:#191d1b}
+:root[data-theme="dark"] .music-delete:hover,:root[data-theme="dark"] .music-delete:focus-visible{background:rgba(0,0,0,0.18)}
 /* theme: midnight */
 :root[data-theme="midnight"]{--bg:#131a2e;--panel:#151d34;--raised:#172039;--line:#2b3c69;--muted:#677fc1;--text:#ccd4ea}
 :root[data-theme="midnight"] .topbar{background:#141c31}
@@ -240,6 +241,7 @@
 :root[data-theme="midnight"] .rail-tab.active{background:#0d1221;border-color:#899ccf}
 :root[data-theme="midnight"] .resolution-pill{background:#0b0f1b}
 :root[data-theme="midnight"] .restore-banner{background:#101626}
+:root[data-theme="midnight"] .music-delete:hover,:root[data-theme="midnight"] .music-delete:focus-visible{background:rgba(0,0,0,0.18)}
 /* accent: amber */
 :root[data-accent="amber"]{--accent:#ec910a;--danger:#f9c678}
 :root[data-accent="amber"] .privacy-dot{box-shadow:0 0 12px rgba(236,145,10,0.533)}
@@ -428,3 +430,5 @@
 :root[data-accent="violet"] /* ===== Daylight desk (v38): light workspace,:root[data-accent="violet"] dark monitor,:root[data-accent="violet"] one tally-red signal colour ===== */
     :root{--accent:#7a3fe0;--danger:#6423d5}
 :root[data-accent="violet"] .restore-banner{border:1px solid rgba(122,63,224,0.333)}
+/* hand-tuned */
+:root[data-theme="dark"] .audio-lane .music-clip,:root[data-theme="midnight"] .audio-lane .music-clip{background:#1f5a4c;border-color:#34b58b;color:#d9f6ec}

@@ -167,5 +167,7 @@ for (const [name, a] of Object.entries(ACCENTS)) {
   };
   css += `\n/* accent: ${name} */\n` + walk(blocks, `[data-accent="${name}"]`, null, fn).replace(/\}(?=[^}])/g, "}\n");
 }
+// hand-tuned colours that read better than an automatic inversion
+css += `\n/* hand-tuned */\n:root[data-theme="dark"] .audio-lane .music-clip,:root[data-theme="midnight"] .audio-lane .music-clip{background:#1f5a4c;border-color:#34b58b;color:#d9f6ec}\n`;
 writeFileSync(join(root, "themes.css"), css.replace(/\n/g, "\r\n"));
 console.log(`themes.css: ${(css.length / 1024).toFixed(1)} KB`);
