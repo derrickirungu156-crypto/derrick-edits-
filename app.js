@@ -18,6 +18,7 @@
         const ratio=exportAspectRatios[$("#exportAspect").value]||video.videoWidth/video.videoHeight,quality=$("#exportQuality").value;
         if(quality==="source"&&$("#exportAspect").value==="source")return{width:video.videoWidth,height:video.videoHeight};
         const shortEdge=quality==="source"?Math.min(video.videoWidth,video.videoHeight):Number(quality);
+        if($("#exportAspect").value==="9:16"){const width=Math.max(18,Math.round(shortEdge/18)*18);return{width,height:width*16/9};}// multiples of 18x32 keep the ratio exactly 9:16 (720x1280, 1080x1920, 2160x3840)
         const width=ratio>=1?shortEdge*ratio:shortEdge,height=ratio>=1?shortEdge:shortEdge/ratio;
         return{width:Math.max(2,Math.round(width/2)*2),height:Math.max(2,Math.round(height/2)*2)};
       }
@@ -34,7 +35,7 @@
         $("#exportResolution").textContent=`${size.width} × ${size.height} · ${quality}`;
       }
       function updateExportDimensions(){
-        const aspect=$("#exportAspect").value,quality=$("#exportQuality").selectedOptions[0].textContent,framing=$("#exportFit").value==="fill"?"center crop":"full frame fit";
+        const aspect=$("#exportAspect").value,quality=$("#exportQuality").selectedOptions[0].textContent,framing=$("#exportFit").value==="fill"?"center crop":$("#exportFit").value==="blur"?"full frame on blurred background":"full frame fit";
         if(!video.videoWidth||!video.videoHeight){
           const frame=aspect==="source"?"original aspect":aspect,resolution=$("#exportQuality").value==="source"?"source resolution":quality;
           $("#exportDimensions").textContent=`Selected ${frame} · ${resolution} · ${framing}; load a video to calculate output size`;
@@ -303,7 +304,7 @@
         updatePreviewPanTransform();
         const canPan=getHorizontalCropTravel()>1&&state.loaded;
         $("#stageWrap").classList.toggle("crop-draggable",canPan&&!state.busy);
-        $("#framingHelp").textContent=!state.loaded?"Choose an aspect ratio to preview the export frame.":canPan?"Fill crop: drag inside the frame to re-center the subject.":$("#exportFit").value==="fit"?"Fit keeps the full image; guides show the target frame.":"Crop handles show the output frame.";
+        $("#framingHelp").textContent=!state.loaded?"Choose an aspect ratio to preview the export frame.":canPan?"Fill crop: drag inside the frame to re-center the subject.":$("#exportFit").value==="fit"?"Fit keeps the full image on black; guides show the target frame.":$("#exportFit").value==="blur"?"Fit keeps the full image over a blurred copy of itself; guides show the target frame.":"Crop handles show the output frame.";
         const previewAspect=getSelectedAspectRatio();
         $("#exportPreviewViewport").style.aspectRatio=String(previewAspect);
         $("#exportPreviewVideo").style.objectFit=$("#exportFit").value==="fill"?"cover":"contain";
@@ -312,6 +313,7 @@
         drawOverlay();drawExportPreviewOverlay();
       }
       function drawExportPreviewOverlay(){
+        drawExportPreviewBackdrop();
         const media=$("#exportPreviewVideo"),canvas=$("#exportPreviewOverlay"),rect=canvas.getBoundingClientRect(),dpr=window.devicePixelRatio||1;
         if(!media.videoWidth||!media.videoHeight||!rect.width||!rect.height){canvas.width=1;canvas.height=1;return;}
         const width=Math.max(1,Math.round(rect.width*dpr)),height=Math.max(1,Math.round(rect.height*dpr));
@@ -501,7 +503,7 @@
       $("#safeZoneToggle").addEventListener("change",drawOverlay);
       $("#longFormMode").addEventListener("click",()=>{if(state.busy)return;$("#exportAspect").value="16:9";updateExportDimensions();updateShortFormatStatus();});
       $("#shortFormMode").addEventListener("click",()=>{if(state.busy)return;$("#exportAspect").value="9:16";updateExportDimensions();updateShortFormatStatus();});
-      $("#exportAspect").addEventListener("change",()=>{updateExportDimensions();updateShortFormatStatus();});$("#exportFit").addEventListener("change",updateExportDimensions);$("#exportQuality").addEventListener("change",updateExportDimensions);$("#exportFormat").addEventListener("change",()=>{clearRenderedClipDownload();updateExportFormatLabels();updateExportSummary();});$("#cancelRender").addEventListener("click",()=>{if(!state.busy)return;state.cancelRequested=true;$("#cancelRender").disabled=true;setStatus($("#renderStatus"),"Canceling local render…","");if(state.ffmpeg)state.ffmpeg.terminate();});
+      $("#exportFit").addEventListener("change",()=>{state.fitChosen=true;});$("#exportAspect").addEventListener("change",()=>{if($("#exportAspect").value==="9:16"&&!state.fitChosen&&$("#exportFit").value==="fit")$("#exportFit").value="blur";updateExportDimensions();updateShortFormatStatus();});$("#exportFit").addEventListener("change",updateExportDimensions);$("#exportQuality").addEventListener("change",updateExportDimensions);$("#exportFormat").addEventListener("change",()=>{clearRenderedClipDownload();updateExportFormatLabels();updateExportSummary();});$("#cancelRender").addEventListener("click",()=>{if(!state.busy)return;state.cancelRequested=true;$("#cancelRender").disabled=true;setStatus($("#renderStatus"),"Canceling local render…","");if(state.ffmpeg)state.ffmpeg.terminate();});
       function updateFullscreenButton(){const expanded=document.fullscreenElement===layout||layout.classList.contains("focus-mode");$("#fullscreenToggle").textContent=expanded?"✕ Exit fullscreen":"⛶ Fullscreen";$("#fullscreenToggle").setAttribute("aria-label",expanded?"Exit fullscreen editing workspace":"Expand editing workspace to fullscreen");}
       $("#fullscreenToggle").addEventListener("click",async()=>{if(document.fullscreenElement===layout){await document.exitFullscreen();updateFullscreenButton();return;}if(layout.classList.contains("focus-mode")){layout.classList.remove("focus-mode");updateFullscreenButton();return;}if(typeof layout.requestFullscreen!=="function"){layout.classList.add("focus-mode");updateFullscreenButton();return;}try{await layout.requestFullscreen();}catch(error){layout.classList.add("focus-mode");updateFullscreenButton();toast("Browser fullscreen was blocked; expanded editing workspace instead.");}});
       document.addEventListener("fullscreenchange",updateFullscreenButton);
@@ -658,6 +660,7 @@
       $("#exportPreviewVideo").addEventListener("loadedmetadata",drawExportPreviewOverlay);
       $("#exportPreviewVideo").addEventListener("timeupdate",updateExportPreview);
       $("#exportPreviewVideo").addEventListener("seeked",drawExportPreviewOverlay);
+      (function(){const media=$("#exportPreviewVideo");let looping=false;const tick=()=>{if(media.paused||media.ended||$("#exportFit").value!=="blur"){looping=false;return;}drawExportPreviewBackdrop();requestAnimationFrame(tick);};media.addEventListener("play",()=>{if(!looping){looping=true;requestAnimationFrame(tick);}});media.addEventListener("loadeddata",drawExportPreviewBackdrop);}());
       $("#exportPreviewVideo").addEventListener("play",()=>{const preview=state.exportPreview;if(preview&&state.musicAudio)startMusicAt(preview.range.sequenceStart+$("#exportPreviewVideo").currentTime-preview.range.start);});
       $("#exportPreviewVideo").addEventListener("pause",()=>{if(state.musicAudio)state.musicAudio.pause();});
       
@@ -717,10 +720,28 @@
           return track;
         });
       }
+      function drawBlurBackdrop(context,source,sourceWidth,sourceHeight,width,height){
+        // Draw a cover-scaled copy at low resolution and stretch it back up: a cheap, smooth blur that holds 30 fps at 4K.
+        const smallWidth=Math.max(8,Math.ceil(width/24)),smallHeight=Math.max(8,Math.ceil(height/24));
+        let small=state.blurCanvas;if(!small){small=state.blurCanvas=document.createElement("canvas");}
+        if(small.width!==smallWidth||small.height!==smallHeight){small.width=smallWidth;small.height=smallHeight;}
+        const smallContext=small.getContext("2d"),scale=Math.max(smallWidth/sourceWidth,smallHeight/sourceHeight),drawWidth=sourceWidth*scale,drawHeight=sourceHeight*scale;
+        smallContext.imageSmoothingQuality="high";smallContext.drawImage(source,(smallWidth-drawWidth)/2,(smallHeight-drawHeight)/2,drawWidth,drawHeight);
+        context.save();context.imageSmoothingEnabled=true;context.imageSmoothingQuality="high";context.drawImage(small,0,0,width,height);
+        context.fillStyle="rgba(0,0,0,.35)";context.fillRect(0,0,width,height);context.restore();
+      }
+      function drawExportPreviewBackdrop(){
+        const canvas=$("#exportPreviewBackdrop"),media=$("#exportPreviewVideo");if(!canvas)return;
+        const on=$("#exportFit").value==="blur"&&media.videoWidth&&media.videoHeight&&media.readyState>=2;
+        canvas.hidden=!on;if(!on)return;
+        const rect=canvas.getBoundingClientRect(),w=Math.max(2,Math.round(rect.width)),h=Math.max(2,Math.round(rect.height));
+        if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+        drawBlurBackdrop(canvas.getContext("2d"),media,media.videoWidth,media.videoHeight,w,h);
+      }
       function drawExportFrame(output,outputContext,fitMode){
         if(video.readyState<2||!video.videoWidth||!video.videoHeight)return false;
         const outputContent=getOutputContentRect(output.width,output.height),previewContent=getVideoContentRect(),overlayScale=previewContent.height?outputContent.height/previewContent.height:output.height/video.videoHeight,outputFrame={left:0,top:0,width:output.width,height:output.height};
-        outputContext.fillStyle="#000";outputContext.fillRect(0,0,output.width,output.height);outputContext.filter=getColorFilter();outputContext.drawImage(video,outputContent.left,outputContent.top,outputContent.width,outputContent.height);outputContext.filter="none";drawOverlayItems(outputContext,outputContent,overlayScale,outputFrame,fitMode);
+        outputContext.fillStyle="#000";outputContext.fillRect(0,0,output.width,output.height);outputContext.filter=getColorFilter();if(fitMode==="blur"&&(outputContent.width<output.width-1||outputContent.height<output.height-1))drawBlurBackdrop(outputContext,video,video.videoWidth,video.videoHeight,output.width,output.height);outputContext.drawImage(video,outputContent.left,outputContent.top,outputContent.width,outputContent.height);outputContext.filter="none";drawOverlayItems(outputContext,outputContent,overlayScale,outputFrame,fitMode);
         return true;
       }
       async function getMP4WebCodecsConfig(outputSize){

@@ -399,6 +399,7 @@
     // Pre-defined
   ], [
     VIDEO_CODEC_TO_CONFIGURATION_BOX[track.info.codec](track),
+    box("pasp", [u32(1), u32(1)]),
     track.info.decoderConfig.colorSpace ? colr(track) : null
   ]);
   var COLOR_PRIMARIES_MAP = {
