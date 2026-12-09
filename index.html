@@ -179,12 +179,23 @@
           <div class="drawer-heading"><h2>Clips</h2><span class="eyebrow">Saved on this device</span></div>
           <p class="help">Clips you use from AI Shorts or export are saved here with their range, framing, captions, audio and colour. Open one to keep editing it.</p>
           <button class="button primary" id="saveClipPanel" type="button">Save current range as clip</button>
+          <div class="batch-bar" id="batchBar">
+            <div class="batch-bar-row"><label class="batch-all"><input type="checkbox" id="batchSelectAll"> Select all</label><div class="field batch-preset"><label for="batchPreset">Export with</label><select id="batchPreset"><option value="own">Each clip's own settings</option><option value="9x16-1080">9:16 · 1080p MP4</option><option value="9x16-720">9:16 · 720p MP4</option><option value="16x9-1080">16:9 · 1080p MP4</option><option value="1x1-1080">1:1 · 1080p MP4</option></select></div></div>
+            <button class="button primary" id="batchExport" type="button" disabled>Export All Clips</button>
+          </div>
+          <div class="batch-card" id="batchCard" hidden>
+            <div class="batch-title" id="batchTitle" role="status" aria-live="polite"></div>
+            <div class="batch-row"><span>Queue</span><progress id="batchOverallBar" max="1" value="0" aria-label="Batch queue progress"></progress><span id="batchOverallLabel">0 / 0</span></div>
+            <div class="batch-row"><span>Clip</span><progress id="batchClipBar" max="1" value="0" aria-label="Current clip render progress"></progress><span id="batchClipLabel">0%</span></div>
+            <button class="button subtle danger" id="batchCancel" type="button" disabled>Cancel Batch</button>
+          </div>
           <div class="status" id="madeClipsStatus" role="status" aria-live="polite"></div>
           <div class="made-list" id="madeClipsList"></div>
         </section>
             <section class="drawer-panel export-panel" id="panel-export" role="tabpanel" aria-labelledby="tab-export" data-panel="export" hidden>
       <div class="drawer-heading"><h2 id="exportDialogTitle">Export</h2><span class="eyebrow">Renders on this device</span></div>
       <div class="export-panel-body">
+      <button class="button" id="openBatchFromExport" type="button" title="Render several saved clips one after another">Batch export saved clips…</button>
       <div class="export-settings-column">
       <div class="video-format-switch" role="group" aria-label="Video format"><button class="button format-button" id="longFormMode" type="button" aria-pressed="false"><span class="format-icon format-icon-wide" aria-hidden="true"></span><span><strong>Long-form</strong><small>16:9 · standard video</small></span></button><button class="button format-button" id="shortFormMode" type="button" aria-pressed="false"><span class="format-icon format-icon-tall" aria-hidden="true"></span><span><strong>Short-form</strong><small>9:16 · up to 60 seconds</small></span></button></div>
       <div class="format-notice" id="formatNotice" role="status" aria-live="polite">Choose a format or keep a custom export frame.</div>

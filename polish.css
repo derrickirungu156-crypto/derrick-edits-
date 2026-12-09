@@ -106,3 +106,20 @@ input[type=text]:focus,input[type=number]:focus,textarea:focus,select:focus{bord
 .made-tags{color:var(--muted);font-size:11px;line-height:1.4}
 .made-actions{display:flex;flex-wrap:wrap;gap:6px}
 .made-actions .button{min-height:26px;padding:0 9px;font-size:11px}
+
+/* ---- Batch export ---- */
+.batch-bar{display:grid;gap:8px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--raised)}
+.batch-bar-row{display:flex;align-items:flex-end;justify-content:space-between;gap:10px}
+.batch-all{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;white-space:nowrap;padding-bottom:6px}
+.batch-preset{flex:1;margin:0;min-width:0}.batch-preset select{width:100%}
+.batch-card{display:grid;gap:7px;padding:10px;border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);border-radius:10px;background:var(--raised);box-shadow:0 0 14px -6px var(--accent)}
+.batch-card[hidden]{display:none}
+.batch-title{font-size:12px;font-weight:650;line-height:1.4}
+.batch-row{display:grid;grid-template-columns:38px 1fr auto;align-items:center;gap:8px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.batch-row progress{width:100%;height:6px;border:0;border-radius:99px;appearance:none;background:var(--panel);accent-color:var(--accent)}
+.batch-row progress::-webkit-progress-bar{background:var(--panel);border-radius:99px}
+.batch-row progress::-webkit-progress-value{background:var(--accent);border-radius:99px}
+.batch-card .button{justify-self:start;min-height:26px}
+.made-clip{position:relative}
+.made-check{position:absolute;top:14px;left:14px;z-index:2;display:grid;place-items:center;width:22px;height:22px;border-radius:6px;background:rgba(0,0,0,.55);cursor:pointer}
+.made-check input{margin:0;width:15px;height:15px;accent-color:var(--accent);cursor:pointer}

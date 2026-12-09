@@ -56,7 +56,7 @@
         $("#saveRenderedClip").textContent=`Save rendered clip · ${extension}`;
       }
       function updateRenderProgress(fraction,message){
-        const clamped=Math.max(0,Math.min(1,fraction));
+        const clamped=Math.max(0,Math.min(1,fraction));if(state.batch)updateBatchClipProgress(clamped);
         $("#renderProgressBar").value=clamped;
         $("#renderProgressLabel").textContent=/\d%/.test(message)?message:`${message} · ${Math.round(clamped*100)}%`;
         $("#renderProgress").hidden=false;
@@ -988,7 +988,7 @@
           if(!blob.size)throw new Error("The local encoder produced an empty file.");
           const extension=format==="mp4"?"mp4":"webm",link=$("#saveRenderedClip");
           state.downloadUrl=URL.createObjectURL(blob);link.href=state.downloadUrl;link.download=`${title.replace(/[^\w-]+/g,"-").replace(/^-|-$/g,"").slice(0,60)||"short"}.${extension}`;link.hidden=false;link.click();
-          updateRenderProgress(1,"Render complete.");try{saveMadeClip({title:options.clipTitle,auto:true});}catch{}setStatus($("#renderStatus"),`Clip rendered as ${extension.toUpperCase()}. If it did not download automatically, click Save rendered clip.`,"success");
+          updateRenderProgress(1,"Render complete.");if(!options.skipSave){try{saveMadeClip({title:options.clipTitle,auto:true});}catch{}}setStatus($("#renderStatus"),`Clip rendered as ${extension.toUpperCase()}. If it did not download automatically, click Save rendered clip.`,"success");
         }finally{
           video.playbackRate=originalPlaybackRate;video.pause();state.exporting=false;state.exportAbort=null;
           output.width=0;output.height=0;if(state.blurCanvas){state.blurCanvas.width=0;state.blurCanvas.height=0;}
@@ -1499,7 +1499,7 @@
       $("#restoreSession").addEventListener("click",restoreSavedSession);
       $("#discardSession").addEventListener("click",()=>{$("#restoreBanner").hidden=true;autosaveClear();});
       /* ---- Made Clips: saved ranges with their framing, captions, audio and colour, kept in IndexedDB ---- */
-      let madeClips=[],madeClipsTimer=0,madeActiveId=null;
+      let madeClips=[],madeClipsTimer=0,madeActiveId=null;const madeSelected=new Set();
       const madeId=()=>"mc"+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
       function persistMadeClips(){clearTimeout(madeClipsTimer);madeClipsTimer=setTimeout(()=>{if(!window.indexedDB)return;sessionDb.put("kv","madeClips",{v:1,items:madeClips}).catch((error)=>console.warn("Could not save Made Clips.",error));},300);}
       function nextClipTitle(){const used=madeClips.map((c)=>{const m=/^Clip #(\d+)$/.exec(c.title);return m?Number(m[1]):0;});return `Clip #${Math.max(0,...used)+1}`;}
@@ -1576,14 +1576,15 @@
       function renderMadeClips(){
         const badge=$("#clipsBadge");badge.textContent=String(madeClips.length);badge.hidden=!madeClips.length;$("#tab-clips").setAttribute("aria-label",madeClips.length?`Clips, ${madeClips.length} saved`:"Clips");
         const list=$("#madeClipsList");
-        if(!madeClips.length){list.innerHTML='<div class="empty-list">No clips yet. Use a suggestion in AI Shorts, export a range, or press Save as Clip.</div>';return;}
+        if(!madeClips.length){updateBatchControls();list.innerHTML='<div class="empty-list">No clips yet. Use a suggestion in AI Shorts, export a range, or press Save as Clip.</div>';return;}
         list.innerHTML="";
         madeClips.forEach((entry)=>{
           const card=document.createElement("article");card.className=`made-clip${entry.id===madeActiveId?" active":""}`;card.dataset.id=entry.id;
           const aspectLabel=entry.aspect==="source"?"Source":entry.aspect;
-          card.innerHTML=`<button class="made-thumb" type="button" data-act="load" aria-label="Open this clip in the workspace">${entry.thumb?`<img alt="" src="${entry.thumb}">`:'<span class="made-thumb-empty" aria-hidden="true">▶</span>'}<span class="made-badge made-aspect">${safeText(aspectLabel)}</span><span class="made-badge made-dur">${formatTime(entry.duration,false)}</span></button><div class="made-body"><input class="made-title" type="text" maxlength="80" aria-label="Clip title"><div class="made-meta"><span>In ${formatTime(entry.pieces[0].start,true)}</span><span>Out ${formatTime(entry.pieces[entry.pieces.length-1].end,true)}</span></div><div class="made-tags">${safeText(describeMadeClip(entry))}</div><div class="made-actions"><button class="button primary" type="button" data-act="edit">Edit in Timeline</button><button class="button" type="button" data-act="preview">Preview</button><button class="button" type="button" data-act="export">Export</button><button class="button" type="button" data-act="duplicate">Duplicate</button>${entry.id===madeActiveId?'<button class="button" type="button" data-act="update">Update</button>':""}<button class="button subtle danger" type="button" data-act="delete">Delete</button></div></div>`;
-          card.querySelector(".made-title").value=entry.title;list.appendChild(card);
+          card.innerHTML=`<label class="made-check"><input type="checkbox" data-select aria-label="Select this clip for batch export"></label><button class="made-thumb" type="button" data-act="load" aria-label="Open this clip in the workspace">${entry.thumb?`<img alt="" src="${entry.thumb}">`:'<span class="made-thumb-empty" aria-hidden="true">▶</span>'}<span class="made-badge made-aspect">${safeText(aspectLabel)}</span><span class="made-badge made-dur">${formatTime(entry.duration,false)}</span></button><div class="made-body"><input class="made-title" type="text" maxlength="80" aria-label="Clip title"><div class="made-meta"><span>In ${formatTime(entry.pieces[0].start,true)}</span><span>Out ${formatTime(entry.pieces[entry.pieces.length-1].end,true)}</span></div><div class="made-tags">${safeText(describeMadeClip(entry))}</div><div class="made-actions"><button class="button primary" type="button" data-act="edit">Edit in Timeline</button><button class="button" type="button" data-act="preview">Preview</button><button class="button" type="button" data-act="export">Export</button><button class="button" type="button" data-act="duplicate">Duplicate</button>${entry.id===madeActiveId?'<button class="button" type="button" data-act="update">Update</button>':""}<button class="button subtle danger" type="button" data-act="delete">Delete</button></div></div>`;
+          card.querySelector(".made-title").value=entry.title;card.querySelector("[data-select]").checked=madeSelected.has(entry.id);list.appendChild(card);
         });
+        updateBatchControls();
       }
       $("#madeClipsList").addEventListener("click",async(event)=>{
         const button=event.target.closest("[data-act]"),card=event.target.closest(".made-clip");if(!button||!card)return;
@@ -1596,7 +1597,7 @@
             case"export":if(await loadMadeClip(id)){$("#tab-export").click();await exportSelectedRange();}break;
             case"duplicate":{const copy={...entry,id:madeId(),title:`${entry.title} copy`.slice(0,80),createdAt:Date.now(),updatedAt:Date.now(),signature:entry.signature+"#"+madeId()};madeClips.splice(madeClips.indexOf(entry)+1,0,copy);persistMadeClips();renderMadeClips();setStatus($("#madeClipsStatus"),`Duplicated “${entry.title}”.`,"success");break;}
             case"update":{const updated=await saveMadeClip({reuseId:id});if(updated)setStatus($("#madeClipsStatus"),`“${updated.title}” updated from the current range and settings.`,"success");break;}
-            case"delete":if(confirm(`Delete “${entry.title}”? This only removes the saved clip, not your video.`)){madeClips=madeClips.filter((c)=>c.id!==id);if(madeActiveId===id)madeActiveId=null;persistMadeClips();renderMadeClips();setStatus($("#madeClipsStatus"),"Clip deleted.","");}break;
+            case"delete":if(confirm(`Delete “${entry.title}”? This only removes the saved clip, not your video.`)){madeClips=madeClips.filter((c)=>c.id!==id);madeSelected.delete(id);if(madeActiveId===id)madeActiveId=null;persistMadeClips();renderMadeClips();setStatus($("#madeClipsStatus"),"Clip deleted.","");}break;
           }
         }catch(error){toast(error.message||"That clip action failed.");}
       });
@@ -1606,6 +1607,53 @@
       $("#saveClip").addEventListener("click",saveCurrentRangeAsClip);$("#saveClipPanel").addEventListener("click",saveCurrentRangeAsClip);
       (async()=>{if(!window.indexedDB)return;try{const stored=await sessionDb.get("kv","madeClips");if(stored&&Array.isArray(stored.items)){madeClips=stored.items.concat(madeClips.filter((c)=>!stored.items.some((s)=>s.id===c.id)));renderMadeClips();}}catch(error){console.warn("Made Clips unavailable.",error);}})();
       renderMadeClips();
+      /* ---- Batch export: saved clips render strictly one after another ---- */
+      const batchPresets={own:null,"9x16-1080":{aspect:"9:16",fit:"blur",quality:"1080",format:"mp4"},"9x16-720":{aspect:"9:16",fit:"blur",quality:"720",format:"mp4"},"16x9-1080":{aspect:"16:9",fit:"fit",quality:"1080",format:"mp4"},"1x1-1080":{aspect:"1:1",fit:"blur",quality:"1080",format:"mp4"}};
+      function batchTargetIds(){return madeClips.filter((c)=>madeSelected.size?madeSelected.has(c.id):true).map((c)=>c.id);}
+      function updateBatchControls(){
+        const running=Boolean(state.batch),n=madeSelected.size,button=$("#batchExport"),all=$("#batchSelectAll");
+        button.textContent=n?`Export Selected (${n})`:"Export All Clips";button.disabled=running||!madeClips.length;
+        all.disabled=running||!madeClips.length;all.checked=Boolean(madeClips.length)&&n===madeClips.length;all.indeterminate=n>0&&n<madeClips.length;$("#batchPreset").disabled=running;
+        document.querySelectorAll(".made-check input").forEach((box)=>{box.disabled=running;});
+      }
+      function updateBatchClipProgress(fraction){if(!state.batch)return;$("#batchClipBar").value=fraction;$("#batchClipLabel").textContent=`${Math.round(fraction*100)}%`;}
+      function setBatchOverall(done,total,message){$("#batchOverallBar").max=total;$("#batchOverallBar").value=done;$("#batchOverallLabel").textContent=`${done} / ${total}`;if(message)$("#batchTitle").textContent=message;}
+      async function runBatchExport(){
+        if(state.batch||state.busy)return;
+        const ids=batchTargetIds();if(!ids.length)return;
+        if(!state.loaded){toast("Load the source video first, then export your clips.");return;}
+        const preset=batchPresets[$("#batchPreset").value]||null,batch=state.batch={cancelled:false},done=[],failed=[];
+        $("#batchCard").hidden=false;$("#batchCancel").disabled=false;updateBatchControls();setBatchOverall(0,ids.length,"Starting batch export…");updateBatchClipProgress(0);
+        try{
+          for(let i=0;i<ids.length&&!batch.cancelled;i++){
+            const entry=madeClips.find((c)=>c.id===ids[i]);if(!entry)continue;
+            setBatchOverall(i,ids.length,`Exporting clip ${i+1} of ${ids.length}: ‘${entry.title}’…`);updateBatchClipProgress(0);
+            if(!(await loadMadeClip(entry.id))){failed.push(`${entry.title} (source not loaded)`);continue;}
+            if(batch.cancelled)break;
+            if(preset){setSelectValue("#exportAspect",preset.aspect);setSelectValue("#exportFit",preset.fit);setSelectValue("#exportQuality",preset.quality);setSelectValue("#exportFormat",preset.format);}
+            try{
+              const range=getClipRange();await renderRange(range.start,range.end,`${entry.title}-short`,{skipSave:true});done.push(entry.title);
+            }catch(error){
+              if(batch.cancelled||error.message==="Export canceled.")break;
+              failed.push(`${entry.title} (${error.message})`);
+            }
+            setBatchOverall(i+1,ids.length);
+            // Let the browser start the download, then release the finished file before the next render begins.
+            await new Promise((resolve)=>setTimeout(resolve,1200));clearRenderedClipDownload();
+          }
+        }finally{
+          clearRenderedClipDownload();state.batch=null;$("#batchCancel").disabled=true;updateBatchControls();
+          const summary=batch.cancelled?`Batch canceled. ${done.length} clip${done.length===1?"":"s"} already downloaded${done.length?" and kept":""}; the rest of the queue was cleared.`:`Batch finished: ${done.length} of ${ids.length} clip${ids.length===1?"":"s"} exported${failed.length?`. Skipped: ${failed.join("; ")}`:"."}`;
+          setBatchOverall(done.length,ids.length,summary);setStatus($("#madeClipsStatus"),summary,failed.length&&!done.length?"error":batch.cancelled?"":"success");
+          setTimeout(()=>{if(!state.batch&&!$("#batchCard").hidden){$("#batchCard").hidden=true;}},9000);
+        }
+      }
+      $("#batchExport").addEventListener("click",runBatchExport);
+      $("#batchCancel").addEventListener("click",()=>{if(!state.batch)return;state.batch.cancelled=true;$("#batchCancel").disabled=true;$("#batchTitle").textContent="Canceling batch…";if(state.busy)$("#cancelRender").click();});
+      $("#batchSelectAll").addEventListener("change",(event)=>{madeSelected.clear();if(event.target.checked)madeClips.forEach((c)=>madeSelected.add(c.id));renderMadeClips();});
+      $("#madeClipsList").addEventListener("change",(event)=>{if(!event.target.matches("[data-select]"))return;const id=event.target.closest(".made-clip").dataset.id;event.target.checked?madeSelected.add(id):madeSelected.delete(id);updateBatchControls();});
+      $("#openBatchFromExport").addEventListener("click",()=>{$("#tab-clips").click();$("#batchExport").focus();});
+      updateBatchControls();
       if(window.indexedDB){setInterval(autosaveTick,3000);offerSavedSession();}
       /* ---------- Settings: appearance + saved keys ---------- */
       const THEME_KEY="derricks-edits-theme",ACCENT_KEY="derricks-edits-accent",THEME_COLORS={light:"#e8ebe6",dark:"#171b19",midnight:"#0d1220"};
