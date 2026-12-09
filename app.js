@@ -61,7 +61,7 @@
         $("#renderProgress").hidden=false;
       }
       function getExportFps(){const choice=$("#exportFps")?$("#exportFps").value:"source",value=choice==="source"?state.frameRate:Number(choice);return Math.min(60,Math.max(1,Number.isFinite(value)?value:30));}
-      function getVideoBitrate(size){return Math.max(1500000,Math.min(50000000,Math.round(size.width*size.height*.12*getExportFps())));}
+      function getVideoBitrate(size){const px=size.width*size.height,fps=getExportFps(),base=px<=520000?3500000:px<=1050000?7000000:px<=2300000?11000000:px<=4200000?17000000:26000000,factor=fps>=50?1.5:fps>30?1.25:fps<=24?.9:1;return Math.min(60000000,Math.round(base*factor));}
       function sequenceDuration(){return TimelineMath.sequenceDuration(state.segments);}
       function getClipById(clipId){return state.clips.find((clip)=>clip.id===clipId);}
       function getActiveClip(){return getClipById(state.activeClipId);}
@@ -741,7 +741,7 @@
       function drawExportFrame(output,outputContext,fitMode){
         if(video.readyState<2||!video.videoWidth||!video.videoHeight)return false;
         const outputContent=getOutputContentRect(output.width,output.height),previewContent=getVideoContentRect(),overlayScale=previewContent.height?outputContent.height/previewContent.height:output.height/video.videoHeight,outputFrame={left:0,top:0,width:output.width,height:output.height};
-        outputContext.fillStyle="#000";outputContext.fillRect(0,0,output.width,output.height);outputContext.filter=getColorFilter();if(fitMode==="blur"&&(outputContent.width<output.width-1||outputContent.height<output.height-1))drawBlurBackdrop(outputContext,video,video.videoWidth,video.videoHeight,output.width,output.height);outputContext.drawImage(video,outputContent.left,outputContent.top,outputContent.width,outputContent.height);outputContext.filter="none";drawOverlayItems(outputContext,outputContent,overlayScale,outputFrame,fitMode);
+        outputContext.imageSmoothingEnabled=true;outputContext.imageSmoothingQuality="high";outputContext.fillStyle="#000";outputContext.fillRect(0,0,output.width,output.height);outputContext.filter=getColorFilter();if(fitMode==="blur"&&(outputContent.width<output.width-1||outputContent.height<output.height-1))drawBlurBackdrop(outputContext,video,video.videoWidth,video.videoHeight,output.width,output.height);outputContext.drawImage(video,outputContent.left,outputContent.top,outputContent.width,outputContent.height);outputContext.filter="none";drawOverlayItems(outputContext,outputContent,overlayScale,outputFrame,fitMode);
         return true;
       }
       async function getMP4WebCodecsConfig(outputSize){
@@ -756,11 +756,12 @@
                 :macroblocks<=36864&&macroblocksPerSecond<=983040?"33"
                   :macroblocks<=36864&&macroblocksPerSecond<=2073600?"34":null;
         if(!level)return null;
-        const videoConfig={codec:`avc1.4200${level}`,width:outputSize.width,height:outputSize.height,bitrate:getVideoBitrate(outputSize),framerate:fps,avc:{format:"avc"}};
+        const videoConfig={codec:`avc1.6400${level}`,width:outputSize.width,height:outputSize.height,bitrate:getVideoBitrate(outputSize),bitrateMode:"variable",framerate:fps,latencyMode:"quality",avc:{format:"avc"}};
         const audioConfig={codec:"mp4a.40.2",sampleRate,numberOfChannels:2,bitrate:160000};
         try{
-          const [videoSupport,audioSupport]=await Promise.all([VideoEncoder.isConfigSupported(videoConfig),AudioEncoder.isConfigSupported(audioConfig)]);
-          if(!videoSupport.supported||!audioSupport.supported)return null;
+          let audioSupport=await AudioEncoder.isConfigSupported(audioConfig),videoSupport=null;
+          for(const profile of ["6400","4d00","4200"]){const candidate={...videoConfig,codec:`avc1.${profile}${level}`};try{videoSupport=await VideoEncoder.isConfigSupported(candidate);}catch(error){videoSupport=null;}if(videoSupport&&videoSupport.supported){videoConfig.codec=candidate.codec;if(videoSupport.config&&videoSupport.config.bitrateMode===undefined){}break;}}
+          if(!videoSupport||!videoSupport.supported||!audioSupport.supported)return null;
           return{videoConfig,audioConfig,fps,sampleRate};
         }catch(error){
           console.warn("WebCodecs MP4 configuration is unavailable; using the local FFmpeg fallback.",error);
@@ -772,7 +773,7 @@
         const {Muxer,ArrayBufferTarget}=window.Mp4Muxer,fps=config.fps,frameDuration=Math.round(1000000/fps),maxAudioTimestamp=renderedDuration*1000000,muxer=new Muxer({target:new ArrayBufferTarget(),video:{codec:"avc",width:output.width,height:output.height,frameRate:fps},audio:{codec:"aac",numberOfChannels:2,sampleRate:config.sampleRate},fastStart:"in-memory",firstTimestampBehavior:"offset"});
         const audioContext=state.audioContext,workletSource=`class LocalAudioCapture extends AudioWorkletProcessor{process(inputs,outputs){const input=inputs[0]||[],output=outputs[0]||[];for(let i=0;i<output.length;i++){const source=input[Math.min(i,input.length-1)];if(source)output[i].set(source);else output[i].fill(0)}if(input.length&&input[0].length){const channels=[input[0],input[1]||input[0]].map((channel)=>new Float32Array(channel));this.port.postMessage({channels},channels.map((channel)=>channel.buffer))}return true}}registerProcessor("local-audio-capture",LocalAudioCapture);`;
         const moduleUrl=URL.createObjectURL(new Blob([workletSource],{type:"text/javascript"}));
-        let audioNode=null,mixedAudioSource=null,mutedGain=null,audioCaptureEnabled=false,encodingFailure=null,frameCount=0,audioTimestampFrames=0,queuedAudioFrames=0,lastVideoTimestamp=-1;
+        let audioNode=null,mixedAudioSource=null,mutedGain=null,audioCaptureEnabled=false,encodingFailure=null,frameCount=0,audioTimestampFrames=0,queuedAudioFrames=0,lastVideoTimestamp=-1,lastKeyTimestamp=-1;
         const audioQueue=[];
         const maxAudioFrames=Math.ceil(renderedDuration*config.sampleRate/1024)*1024;
         const failEncoding=(error)=>{encodingFailure=error instanceof Error?error:new Error(String(error));};
@@ -821,7 +822,7 @@
               const mediaElapsed=Math.max(0,Math.min(range.end-range.start,mediaTime-range.start)),timestamp=Math.round((previousProgress+mediaElapsed)*1000000);
               if(timestamp<=lastVideoTimestamp||(!firstFrame&&timestamp-lastVideoTimestamp<frameDuration*.8))return;
               const videoFrame=new VideoFrame(output,{timestamp,duration:frameDuration});
-              try{videoEncoder.encode(videoFrame,{keyFrame:firstFrame||frameCount%(fps*2)===0});}catch(error){failEncoding(error);}finally{videoFrame.close();}
+              try{videoEncoder.encode(videoFrame,{keyFrame:firstFrame||lastKeyTimestamp<0||timestamp-lastKeyTimestamp>=1990000?(lastKeyTimestamp=timestamp,true):false});}catch(error){failEncoding(error);}finally{videoFrame.close();}
               lastVideoTimestamp=timestamp;frameCount++;
             };
             await new Promise((resolve,reject)=>{
