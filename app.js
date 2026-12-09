@@ -1133,7 +1133,7 @@
         catch(error){setStatus($("#aiStatus"),"Browser storage is unavailable; the API key cannot be remembered here.","error");}
         updateAIAvailability();
       }
-      function updateAIAvailability(){
+      function updateAIAvailability(){try{updateGeminiUploadUI();}catch{}
         updateAiConn();
         const provider=$("#aiProvider").value,hasEndpoint=provider!=="openai-compatible"||Boolean($("#apiEndpoint").value.trim()),model=$("#modelId").value.trim()||$("#modelSelect").value;
         const singleClip=state.clips.length===1;
@@ -1191,14 +1191,6 @@
       });
       $("#modelSelect").addEventListener("change",()=>{$("#modelId").value="";updateAIAvailability();});
       restoreProviderSettings();
-      async function uploadVideo(file,key){
-        const start=await fetch("https://generativelanguage.googleapis.com/upload/v1beta/files",{method:"POST",headers:{"x-goog-api-key":key,"X-Goog-Upload-Protocol":"resumable","X-Goog-Upload-Command":"start","X-Goog-Upload-Header-Content-Length":String(file.size),"X-Goog-Upload-Header-Content-Type":file.type||"video/mp4","Content-Type":"application/json"},body:JSON.stringify({file:{display_name:file.name}})});
-        if(!start.ok)await readApiResponse(start);const uploadUrl=start.headers.get("X-Goog-Upload-URL")||start.headers.get("Location");if(!uploadUrl)throw new Error("Google did not return a resumable upload URL. Check your API key and try again.");
-        const uploaded=await readApiResponse(await fetch(uploadUrl,{method:"POST",headers:{"X-Goog-Upload-Offset":"0","X-Goog-Upload-Command":"upload, finalize"},body:file}));
-        if(!uploaded.file||!uploaded.file.name||!uploaded.file.uri)throw new Error("Google did not confirm the uploaded video.");let remote=uploaded.file;
-        for(let i=0;remote.state&&remote.state!=="ACTIVE"&&i<20;i++){if(remote.state==="FAILED")throw new Error("Gemini could not process this uploaded video.");await new Promise((r)=>setTimeout(r,2000));const polled=await readApiResponse(await fetch(`https://generativelanguage.googleapis.com/v1beta/${remote.name}`,{headers:{"x-goog-api-key":key}}));remote=polled.file||polled;}
-        if(remote.state&&remote.state!=="ACTIVE")throw new Error("Gemini is still processing the video. Try again shortly.");return remote;
-      }
       function parseSuggestions(text,duration){
         const clean=text.trim().replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"");let parsed;
         try{parsed=JSON.parse(clean);}catch{throw new Error("The AI provider did not return valid JSON. Try again with a simpler prompt.");}
@@ -1268,7 +1260,115 @@
         ["aiProvider","apiEndpoint","apiKey","saveKey","clearKey","modelSelect","modelId","loadModels","prompt"].forEach((id)=>{$(`#${id}`).disabled=busy;});
         $("#attachClips").disabled=busy||!state.loaded;$("#chooseVideo").disabled=busy;$("#clearSession").disabled=busy;renderClipList();
       }
+      const geminiCacheName="derricks-edits-gemini-files",geminiProxyThreshold=15*1024*1024;
+      function readGeminiCache(){try{const data=JSON.parse(localStorage.getItem(geminiCacheName)||"{}");return data&&typeof data==="object"?data:{};}catch{return{};}}
+      function writeGeminiCache(cache){try{const now=Date.now();Object.keys(cache).forEach((k)=>{if(!(Date.parse(cache[k].expires)>now))delete cache[k];});localStorage.setItem(geminiCacheName,JSON.stringify(cache));}catch{}}
+      function geminiCacheKey(file,key){return `${file.name}|${file.size}|${file.lastModified}|${key.slice(-8)}`;}
+      function getCachedGeminiFile(file,key){const entry=readGeminiCache()[geminiCacheKey(file,key)];return entry&&Date.parse(entry.expires)-Date.now()>600000?entry:null;}
+      function setCachedGeminiFile(file,key,remote){const cache=readGeminiCache();cache[geminiCacheKey(file,key)]={name:remote.name,uri:remote.uri,mimeType:remote.mimeType||"video/mp4",expires:remote.expirationTime||new Date(Date.now()+47*3600*1000).toISOString()};writeGeminiCache(cache);}
+      function dropCachedGeminiFile(file,key){const cache=readGeminiCache();delete cache[geminiCacheKey(file,key)];writeGeminiCache(cache);}
+      function createAiTask(){const task={cancelled:false,aborts:new Set(),cancel(){task.cancelled=true;task.aborts.forEach((abort)=>{try{abort();}catch{}});},check(){if(task.cancelled)throw new DOMException("Cancelled","AbortError");}};return task;}
+      function setAiProgress(message,fraction){setStatus($("#aiStatus"),message,"");const row=$("#aiProgressRow"),bar=$("#aiProgress");row.hidden=false;if(Number.isFinite(fraction))bar.value=Math.max(0,Math.min(1,fraction));else bar.removeAttribute("value");}
+      function updateGeminiUploadUI(){const key=$("#apiKey").value.trim(),button=$("#forgetUpload");button.hidden=!(state.file&&key&&getCachedGeminiFile(state.file,key));}
+      function megabytes(bytes){return (bytes/1048576).toFixed(bytes<10485760?1:0);}
+      async function buildGeminiProxy(file,task,onProgress){
+        if(typeof VideoEncoder==="undefined"||typeof AudioEncoder==="undefined"||typeof AudioData==="undefined"||typeof VideoFrame==="undefined"||!window.Mp4Muxer||!HTMLVideoElement.prototype.requestVideoFrameCallback||file.size>1.5*1024*1024*1024)return null;
+        const fps=3,sampleRate=16000,videoConfigBase={codec:"avc1.42001f",bitrate:500000,framerate:fps,avc:{format:"avc"}},audioConfig={codec:"mp4a.40.2",sampleRate,numberOfChannels:1,bitrate:64000};
+        const url=URL.createObjectURL(file),media=document.createElement("video");let audioContext=null,videoEncoder=null,audioEncoder=null,abortPlayback=null;
+        const unregister=()=>{if(abortPlayback)task.aborts.delete(abortPlayback);};
+        try{
+          media.muted=true;media.playsInline=true;media.preload="auto";media.src=url;
+          await new Promise((resolve,reject)=>{media.onloadedmetadata=resolve;media.onerror=()=>reject(new Error("proxy source unreadable"));});
+          const duration=media.duration,sw=media.videoWidth,sh=media.videoHeight;if(!Number.isFinite(duration)||duration<=0||!sw||!sh)return null;
+          const box=sw>=sh?[640,360]:[360,640],scale=Math.min(box[0]/sw,box[1]/sh,1),width=Math.max(2,Math.round(sw*scale/2)*2),height=Math.max(2,Math.round(sh*scale/2)*2);
+          const videoConfig={...videoConfigBase,width,height};
+          const [vs,as]=await Promise.all([VideoEncoder.isConfigSupported(videoConfig),AudioEncoder.isConfigSupported(audioConfig)]);if(!vs.supported||!as.supported)return null;
+          audioContext=new AudioContext({sampleRate});let decoded;
+          try{decoded=await audioContext.decodeAudioData(await file.arrayBuffer());}catch{return null;}
+          task.check();
+          const {Muxer,ArrayBufferTarget}=window.Mp4Muxer,target=new ArrayBufferTarget(),muxer=new Muxer({target,video:{codec:"avc",width,height,frameRate:fps},audio:{codec:"aac",numberOfChannels:1,sampleRate},fastStart:"in-memory",firstTimestampBehavior:"offset"});
+          let failure=null;const fail=(error)=>{failure=failure||error;};
+          videoEncoder=new VideoEncoder({output:(chunk,meta)=>{try{muxer.addVideoChunk(chunk,meta);}catch(error){fail(error);}},error:fail});videoEncoder.configure(videoConfig);
+          audioEncoder=new AudioEncoder({output:(chunk,meta)=>{try{muxer.addAudioChunk(chunk,meta);}catch(error){fail(error);}},error:fail});audioEncoder.configure(audioConfig);
+          const canvas=document.createElement("canvas");canvas.width=width;canvas.height=height;const context=canvas.getContext("2d");context.imageSmoothingEnabled=true;context.imageSmoothingQuality="high";
+          const frameDuration=Math.round(1000000/fps);let nextTime=0,lastTimestamp=-1,lastKey=-1,lastProgressAt=performance.now(),lastMedia=-1;
+          const encodeFrame=(mediaTime)=>{let timestamp=Math.round(mediaTime*1000000);if(timestamp<=lastTimestamp)timestamp=lastTimestamp+1;context.drawImage(media,0,0,width,height);const frame=new VideoFrame(canvas,{timestamp,duration:frameDuration}),key=lastKey<0||timestamp-lastKey>=3000000;if(key)lastKey=timestamp;try{videoEncoder.encode(frame,{keyFrame:key});}finally{frame.close();}lastTimestamp=timestamp;};
+          await new Promise((resolve,reject)=>{
+            abortPlayback=()=>{media.pause();reject(new DOMException("Cancelled","AbortError"));};task.aborts.add(abortPlayback);
+            const watchdog=setInterval(()=>{if(performance.now()-lastProgressAt>20000){clearInterval(watchdog);media.pause();reject(new Error("proxy capture stalled"));}},2000);
+            const finish=()=>{clearInterval(watchdog);resolve();};
+            const tick=(now,meta)=>{
+              if(failure){clearInterval(watchdog);reject(failure);return;}
+              if(meta.mediaTime>lastMedia){lastMedia=meta.mediaTime;lastProgressAt=performance.now();}
+              if(meta.mediaTime>=nextTime){encodeFrame(meta.mediaTime);while(nextTime<=meta.mediaTime)nextTime+=1/fps;onProgress(Math.min(.9,meta.mediaTime/duration*.9));}
+              if(media.ended){finish();return;}media.requestVideoFrameCallback(tick);
+            };
+            media.onended=()=>{try{if(lastTimestamp<(duration-1/fps/2)*1000000){media.currentTime=duration;}}catch{}finish();};
+            media.onerror=()=>{clearInterval(watchdog);reject(new Error("proxy capture failed"));};
+            media.playbackRate=8;media.requestVideoFrameCallback(tick);media.play().catch(reject);
+          });
+          unregister();task.check();
+          const endTimestamp=Math.round(duration*1000000)-Math.round(frameDuration/2);if(lastTimestamp<endTimestamp){try{encodeFrame(endTimestamp/1000000);}catch{}}
+          const mono=new Float32Array(decoded.length),channels=decoded.numberOfChannels;for(let c=0;c<channels;c++){const data=decoded.getChannelData(c);for(let i=0;i<mono.length;i++)mono[i]+=data[i]/channels;}
+          const chunkFrames=sampleRate;for(let offset=0;offset<mono.length;offset+=chunkFrames){task.check();if(failure)throw failure;const part=mono.subarray(offset,Math.min(mono.length,offset+chunkFrames)),audioData=new AudioData({format:"f32-planar",sampleRate,numberOfFrames:part.length,numberOfChannels:1,timestamp:Math.round(offset/sampleRate*1000000),data:part});audioEncoder.encode(audioData);audioData.close();while(audioEncoder.encodeQueueSize>16)await new Promise((r)=>setTimeout(r,5));onProgress(.9+.1*Math.min(1,offset/mono.length));}
+          await videoEncoder.flush();await audioEncoder.flush();if(failure)throw failure;muxer.finalize();onProgress(1);
+          const base=file.name.replace(/\.[^.]+$/,"")||"video";return new File([target.buffer],`${base}-preview.mp4`,{type:"video/mp4"});
+        }finally{unregister();media.pause();media.removeAttribute("src");media.load();URL.revokeObjectURL(url);try{if(videoEncoder&&videoEncoder.state!=="closed")videoEncoder.close();}catch{}try{if(audioEncoder&&audioEncoder.state!=="closed")audioEncoder.close();}catch{}if(audioContext)audioContext.close().catch(()=>{});}
+      }
+      function xhrSend(task,url,headers,body,onProgress){
+        return new Promise((resolve,reject)=>{
+          const request=new XMLHttpRequest();request.open("POST",url);Object.keys(headers).forEach((name)=>request.setRequestHeader(name,headers[name]));
+          if(onProgress)request.upload.onprogress=(event)=>{if(event.lengthComputable)onProgress(event.loaded);};
+          const abort=()=>request.abort();task.aborts.add(abort);request.onloadend=()=>task.aborts.delete(abort);
+          request.onload=()=>resolve(request);request.onerror=()=>reject(new Error("Network error while uploading to Google."));request.onabort=()=>reject(new DOMException("Cancelled","AbortError"));request.send(body);
+        });
+      }
+      function uploadError(request){let message="";try{message=(JSON.parse(request.responseText).error||{}).message;}catch{}return new Error(message||`Google upload failed (${request.status}).`);}
+      async function uploadVideo(file,key,task,onProgress,displayName){
+        const controller=new AbortController(),abortStart=()=>controller.abort();task.aborts.add(abortStart);let uploadUrl;
+        try{
+          const start=await fetch("https://generativelanguage.googleapis.com/upload/v1beta/files",{method:"POST",signal:controller.signal,headers:{"x-goog-api-key":key,"X-Goog-Upload-Protocol":"resumable","X-Goog-Upload-Command":"start","X-Goog-Upload-Header-Content-Length":String(file.size),"X-Goog-Upload-Header-Content-Type":file.type||"video/mp4","Content-Type":"application/json"},body:JSON.stringify({file:{display_name:displayName||file.name}})});
+          if(!start.ok)await readApiResponse(start);uploadUrl=start.headers.get("X-Goog-Upload-URL")||start.headers.get("Location");
+        }finally{task.aborts.delete(abortStart);}
+        if(!uploadUrl)throw new Error("Google did not return a resumable upload URL. Check your API key and try again.");
+        const total=file.size,chunkSize=16*1024*1024;let offset=0,retries=0,uploaded=null;onProgress(0,total);
+        while(!uploaded){
+          task.check();const end=Math.min(total,offset+chunkSize),last=end>=total,base=offset;
+          try{
+            const request=await xhrSend(task,uploadUrl,{"X-Goog-Upload-Offset":String(base),"X-Goog-Upload-Command":last?"upload, finalize":"upload"},file.slice(base,end),(loaded)=>onProgress(base+loaded,total));
+            if(request.status<200||request.status>=300)throw uploadError(request);
+            if(last){try{uploaded=JSON.parse(request.responseText);}catch{throw new Error("Google did not confirm the uploaded video.");}}else{offset=end;onProgress(offset,total);}
+          }catch(error){
+            if(error.name==="AbortError"||++retries>4||(last&&offset>=total))throw error;
+            await new Promise((r)=>setTimeout(r,800*retries));task.check();
+            try{const query=await xhrSend(task,uploadUrl,{"X-Goog-Upload-Command":"query"},null),received=Number(query.getResponseHeader("X-Goog-Upload-Size-Received"));if(Number.isFinite(received)&&received>=0&&received<=total)offset=received;}catch(queryError){if(queryError.name==="AbortError")throw queryError;}
+          }
+        }
+        if(!uploaded.file||!uploaded.file.name||!uploaded.file.uri)throw new Error("Google did not confirm the uploaded video.");let remote=uploaded.file;
+        for(let i=0;remote.state&&remote.state!=="ACTIVE"&&i<45;i++){task.check();if(remote.state==="FAILED")throw new Error("Gemini could not process this uploaded video.");setAiProgress("Gemini is processing the video…");await new Promise((r)=>setTimeout(r,2000));const polled=await readApiResponse(await fetch(`https://generativelanguage.googleapis.com/v1beta/${remote.name}`,{headers:{"x-goog-api-key":key}}));remote=polled.file||polled;}
+        if(remote.state&&remote.state!=="ACTIVE")throw new Error("Gemini is still processing the video. Try again shortly.");return remote;
+      }
+      async function prepareGeminiFile(file,key,task){
+        const cached=getCachedGeminiFile(file,key);
+        if(cached){
+          setAiProgress("Checking your earlier upload…");
+          try{const info=await readApiResponse(await fetch(`https://generativelanguage.googleapis.com/v1beta/${cached.name}`,{headers:{"x-goog-api-key":key}})),current=info.file||info;if(!current.state||current.state==="ACTIVE")return{...cached,...current,uri:current.uri||cached.uri};}catch{}
+          dropCachedGeminiFile(file,key);
+        }
+        let source=file;
+        if(file.size>geminiProxyThreshold){
+          try{
+            setAiProgress("Preparing lightweight preview (0%)…",0);
+            const proxy=await buildGeminiProxy(file,task,(fraction)=>setAiProgress(`Preparing lightweight preview (${Math.round(fraction*100)}%)…`,fraction));
+            if(proxy&&proxy.size<file.size)source=proxy;
+          }catch(error){if(error.name==="AbortError")throw error;console.warn("Could not build a lightweight preview; uploading the original video.",error);}
+        }
+        const remote=await uploadVideo(source,key,task,(sent,total)=>setAiProgress(`Uploading to Gemini (${Math.round(sent/total*100)}% · ${megabytes(sent)} MB/${megabytes(total)} MB)…`,sent/total),file.name);
+        setCachedGeminiFile(file,key,remote);return remote;
+      }
       async function deleteRemoteFile(name,key){const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/${name}`,{method:"DELETE",headers:{"x-goog-api-key":key}});if(!response.ok)await readApiResponse(response);}
+      $("#cancelAi").addEventListener("click",()=>{if(state.aiTask){state.aiTask.cancel();setStatus($("#aiStatus"),"Cancelling…","");}});
+      $("#forgetUpload").addEventListener("click",async()=>{const key=$("#apiKey").value.trim(),entry=state.file&&key?getCachedGeminiFile(state.file,key):null;if(!entry)return;try{await deleteRemoteFile(entry.name,key);}catch(error){if(!/not.?found|403|permission/i.test(error.message)){setStatus($("#aiStatus"),`Could not remove the uploaded copy: ${error.message}`,"error");return;}}dropCachedGeminiFile(state.file,key);updateGeminiUploadUI();setStatus($("#aiStatus"),"The uploaded copy was removed from your Gemini account.","success");});
       $("#generateShorts").addEventListener("click",async()=>{
         const provider=$("#aiProvider").value,key=$("#apiKey").value.trim(),model=$("#modelId").value.trim()||$("#modelSelect").value,promptText=$("#prompt").value.trim();
         if(state.clips.length>1){setStatus($("#aiStatus"),"AI suggestions work on one source clip at a time. Remove the other clips to analyze a video.","error");return;}
@@ -1277,15 +1377,15 @@
         let endpoint="";if(provider==="openai-compatible"){try{endpoint=getCompatibleBaseUrl();}catch(error){setStatus($("#aiStatus"),error.message,"error");return;}}
         const sampleCount=Math.min(32,Math.max(1,Math.ceil(video.duration/5)));
         const confirmation=provider==="gemini"
-          ?"This uploads the full selected video to Google Gemini for AI analysis. Manual editing does not upload it. The temporary Gemini video file will be deleted after analysis. Continue?"
+          ?"This uploads the selected video to Google Gemini for AI analysis (videos over 15 MB are first shrunk to a small preview on this device, with the same length and audio). Manual editing does not upload it. Gemini keeps the uploaded copy for up to 48 hours so you can try other prompts without uploading again; use “Remove uploaded copy” to delete it sooner. Continue?"
           :`This samples up to ${sampleCount} frames locally, then sends those images and your prompt to ${providerNames[provider]}. The full video file and audio are not sent by this app. Your API key is sent to the provider${provider==="openai-compatible"?` at ${endpoint}`:""}. Provider charges may apply. Continue?`;
         if(!confirm(confirmation))return;
-        state.busy=true;setAIRequestBusy(true);updateAIAvailability();let remote=null,resultError=null;
-        setStatus($("#aiStatus"),provider==="gemini"?"Uploading this video to Google Gemini…":"Sampling video frames locally…","");
+        state.busy=true;setAIRequestBusy(true);updateAIAvailability();let resultError=null;const task=state.aiTask=createAiTask();
+        setStatus($("#aiStatus"),provider==="gemini"?"Preparing your video for Gemini…":"Sampling video frames locally…","");if(provider==="gemini")$("#aiProgressRow").hidden=false;
         try{
           let text="";
           if(provider==="gemini"){
-            remote=await uploadVideo(state.file,key);setStatus($("#aiStatus"),"Asking Gemini for clip ranges…","");
+            const remote=await prepareGeminiFile(state.file,key,task);task.check();$("#aiProgressRow").hidden=true;setStatus($("#aiStatus"),"Asking Gemini for clip ranges…","");
             const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:"POST",headers:{"x-goog-api-key":key,"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{file_data:{mime_type:remote.mimeType||state.file.type||"video/mp4",file_uri:remote.uri}},{text:`Analyze the supplied video and suggest short-form video clip ranges based on this user request: ${promptText}\n\nReturn only valid JSON in this shape: {"shorts":[{"title":"short title","start":12.3,"end":38.2,"reason":"why this moment fits"}]}. Times must be seconds from the beginning of the video, within its duration (${video.duration.toFixed(2)} seconds). Choose only moments supported by the footage; do not invent events. Keep clips suitable for a standalone short.`}]}],generationConfig:{temperature:0.2,responseMimeType:"application/json"}})});
             const data=await readApiResponse(response);text=(data.candidates||[]).flatMap((candidate)=>candidate.content&&candidate.content.parts?candidate.content.parts:[]).map((part)=>part.text||"").join("\n");
             if(!text)throw new Error("Gemini returned no clip suggestions. Try a different model or prompt.");
@@ -1296,9 +1396,9 @@
             if(!text)throw new Error(`${providerNames[provider]} returned no clip suggestions.`);
           }
           state.shorts=parseSuggestions(text,video.duration);renderShorts();setStatus($("#aiStatus"),`${state.shorts.length} clip suggestion${state.shorts.length===1?"":"s"} ready. Review each range before rendering.`,"success");
-        }catch(error){resultError=error;setStatus($("#aiStatus"),explainProviderError(error),"error");}
+        }catch(error){resultError=error;if(error&&error.name==="AbortError")setStatus($("#aiStatus"),"Cancelled. Nothing more was sent to Gemini.","");else setStatus($("#aiStatus"),explainProviderError(error),"error");}
         finally{
-          if(remote&&remote.name){try{await deleteRemoteFile(remote.name,key);}catch(error){const suffix="Gemini video cleanup could not be confirmed; check your Google AI Studio files.";setStatus($("#aiStatus"),resultError?`${resultError.message} ${suffix}`:suffix,"error");}}
+          state.aiTask=null;$("#aiProgressRow").hidden=true;updateGeminiUploadUI();
           state.busy=false;setAIRequestBusy(false);updateAIAvailability();
         }
       });

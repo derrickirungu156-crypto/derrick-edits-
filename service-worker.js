@@ -1,4 +1,4 @@
-const CACHE_NAME = "derricks-edits-shell-v46";
+const CACHE_NAME = "derricks-edits-shell-v47";
 const APP_SHELL = [
   "./",
   "./index.html",

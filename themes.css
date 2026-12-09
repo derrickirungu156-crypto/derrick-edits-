@@ -499,3 +499,13 @@
 :root:root .tool-drawer{scrollbar-width:thin}
 :root:root .drawer-panel{overflow-wrap:anywhere}
 :root:root .export-panel .export-actions,:root:root .export-panel .actions-bar{position:static}
+:root:root .ai-status-wrap{flex:1;min-width:0;display:grid;gap:6px}
+:root:root .ai-status-wrap .status{margin:0}
+:root:root .ai-progress{display:flex;align-items:center;gap:8px}
+:root:root .ai-progress progress{flex:1;min-width:0;height:6px;border:0;border-radius:99px;overflow:hidden;background:var(--raised);accent-color:var(--accent);appearance:none}
+:root:root .ai-progress progress::-webkit-progress-bar{background:var(--raised);border-radius:99px}
+:root:root .ai-progress progress::-webkit-progress-value{background:var(--accent);border-radius:99px}
+:root:root .ai-progress progress::-moz-progress-bar{background:var(--accent);border-radius:99px}
+:root:root .ai-progress .button{min-height:24px;padding:0 10px;font-size:11px}
+:root:root .ai-forget{justify-self:start;min-height:24px;font-size:11px}
+:root:root .ai-progress[hidden],:root:root .ai-forget[hidden]{display:none}

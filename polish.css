@@ -72,3 +72,15 @@ input[type=text]:focus,input[type=number]:focus,textarea:focus,select:focus{bord
 
 /* ---- export panel: actions never cover the fields ---- */
 .export-panel .export-actions,.export-panel .actions-bar{position:static}
+
+/* ---- AI upload progress ---- */
+.ai-status-wrap{flex:1;min-width:0;display:grid;gap:6px}
+.ai-status-wrap .status{margin:0}
+.ai-progress{display:flex;align-items:center;gap:8px}
+.ai-progress progress{flex:1;min-width:0;height:6px;border:0;border-radius:99px;overflow:hidden;background:var(--raised);accent-color:var(--accent);appearance:none}
+.ai-progress progress::-webkit-progress-bar{background:var(--raised);border-radius:99px}
+.ai-progress progress::-webkit-progress-value{background:var(--accent);border-radius:99px}
+.ai-progress progress::-moz-progress-bar{background:var(--accent);border-radius:99px}
+.ai-progress .button{min-height:24px;padding:0 10px;font-size:11px}
+.ai-forget{justify-self:start;min-height:24px;font-size:11px}
+.ai-progress[hidden],.ai-forget[hidden]{display:none}
