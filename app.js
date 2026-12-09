@@ -56,8 +56,9 @@
         $("#saveRenderedClip").textContent=`Save rendered clip · ${extension}`;
       }
       function updateRenderProgress(fraction,message){
-        $("#renderProgressBar").value=Math.max(0,Math.min(1,fraction));
-        $("#renderProgressLabel").textContent=message;
+        const clamped=Math.max(0,Math.min(1,fraction));
+        $("#renderProgressBar").value=clamped;
+        $("#renderProgressLabel").textContent=/\d%/.test(message)?message:`${message} · ${Math.round(clamped*100)}%`;
         $("#renderProgress").hidden=false;
       }
       function getExportFps(){const choice=$("#exportFps")?$("#exportFps").value:"source",value=choice==="source"?state.frameRate:Number(choice);return Math.min(60,Math.max(1,Number.isFinite(value)?value:30));}
@@ -503,7 +504,7 @@
       $("#safeZoneToggle").addEventListener("change",drawOverlay);
       $("#longFormMode").addEventListener("click",()=>{if(state.busy)return;$("#exportAspect").value="16:9";updateExportDimensions();updateShortFormatStatus();});
       $("#shortFormMode").addEventListener("click",()=>{if(state.busy)return;$("#exportAspect").value="9:16";updateExportDimensions();updateShortFormatStatus();});
-      $("#exportFit").addEventListener("change",()=>{state.fitChosen=true;});$("#exportAspect").addEventListener("change",()=>{if($("#exportAspect").value==="9:16"&&!state.fitChosen&&$("#exportFit").value==="fit")$("#exportFit").value="blur";updateExportDimensions();updateShortFormatStatus();});$("#exportFit").addEventListener("change",updateExportDimensions);$("#exportQuality").addEventListener("change",updateExportDimensions);$("#exportFormat").addEventListener("change",()=>{clearRenderedClipDownload();updateExportFormatLabels();updateExportSummary();});$("#cancelRender").addEventListener("click",()=>{if(!state.busy)return;state.cancelRequested=true;$("#cancelRender").disabled=true;setStatus($("#renderStatus"),"Canceling local render…","");if(state.ffmpeg)state.ffmpeg.terminate();});
+      $("#exportFit").addEventListener("change",()=>{state.fitChosen=true;});$("#exportAspect").addEventListener("change",()=>{if($("#exportAspect").value==="9:16"&&!state.fitChosen&&$("#exportFit").value==="fit")$("#exportFit").value="blur";updateExportDimensions();updateShortFormatStatus();});$("#exportFit").addEventListener("change",updateExportDimensions);$("#exportQuality").addEventListener("change",updateExportDimensions);$("#exportFormat").addEventListener("change",()=>{clearRenderedClipDownload();updateExportFormatLabels();updateExportSummary();});$("#cancelRender").addEventListener("click",()=>{if(!state.busy)return;state.cancelRequested=true;$("#cancelRender").disabled=true;setStatus($("#renderStatus"),"Canceling local render…","");video.pause();if(state.musicAudio)state.musicAudio.pause();if(state.exportAbort){try{state.exportAbort();}catch{}}if(state.ffmpeg)state.ffmpeg.terminate();});
       function updateFullscreenButton(){const expanded=document.fullscreenElement===layout||layout.classList.contains("focus-mode");$("#fullscreenToggle").textContent=expanded?"✕ Exit fullscreen":"⛶ Fullscreen";$("#fullscreenToggle").setAttribute("aria-label",expanded?"Exit fullscreen editing workspace":"Expand editing workspace to fullscreen");}
       $("#fullscreenToggle").addEventListener("click",async()=>{if(document.fullscreenElement===layout){await document.exitFullscreen();updateFullscreenButton();return;}if(layout.classList.contains("focus-mode")){layout.classList.remove("focus-mode");updateFullscreenButton();return;}if(typeof layout.requestFullscreen!=="function"){layout.classList.add("focus-mode");updateFullscreenButton();return;}try{await layout.requestFullscreen();}catch(error){layout.classList.add("focus-mode");updateFullscreenButton();toast("Browser fullscreen was blocked; expanded editing workspace instead.");}});
       document.addEventListener("fullscreenchange",updateFullscreenButton);
@@ -773,7 +774,7 @@
         const {Muxer,ArrayBufferTarget}=window.Mp4Muxer,fps=config.fps,frameDuration=Math.round(1000000/fps),maxAudioTimestamp=renderedDuration*1000000,muxer=new Muxer({target:new ArrayBufferTarget(),video:{codec:"avc",width:output.width,height:output.height,frameRate:fps},audio:{codec:"aac",numberOfChannels:2,sampleRate:config.sampleRate},fastStart:"in-memory",firstTimestampBehavior:"offset"});
         const audioContext=state.audioContext,workletSource=`class LocalAudioCapture extends AudioWorkletProcessor{process(inputs,outputs){const input=inputs[0]||[],output=outputs[0]||[];for(let i=0;i<output.length;i++){const source=input[Math.min(i,input.length-1)];if(source)output[i].set(source);else output[i].fill(0)}if(input.length&&input[0].length){const channels=[input[0],input[1]||input[0]].map((channel)=>new Float32Array(channel));this.port.postMessage({channels},channels.map((channel)=>channel.buffer))}return true}}registerProcessor("local-audio-capture",LocalAudioCapture);`;
         const moduleUrl=URL.createObjectURL(new Blob([workletSource],{type:"text/javascript"}));
-        let audioNode=null,mixedAudioSource=null,mutedGain=null,audioCaptureEnabled=false,encodingFailure=null,frameCount=0,audioTimestampFrames=0,queuedAudioFrames=0,lastVideoTimestamp=-1,lastKeyTimestamp=-1;
+        let audioNode=null,mixedAudioSource=null,mutedGain=null,audioCaptureEnabled=false,encodingFailure=null,frameCount=0,audioTimestampFrames=0,queuedAudioFrames=0,lastVideoTimestamp=-1,lastKeyTimestamp=-1,droppedFrames=0;
         const audioQueue=[];
         const maxAudioFrames=Math.ceil(renderedDuration*config.sampleRate/1024)*1024;
         const failEncoding=(error)=>{encodingFailure=error instanceof Error?error:new Error(String(error));};
@@ -806,6 +807,7 @@
             audioQueue.push({channels,offset:0});queuedAudioFrames+=channels[0].length;encodeQueuedAudio(false);
           };
           videoEncoder.configure(config.videoConfig);audioEncoder.configure(config.audioConfig);
+          state.exportAbort=()=>{audioCaptureEnabled=false;audioQueue.length=0;queuedAudioFrames=0;if(videoEncoder&&videoEncoder.state!=="closed")videoEncoder.close();if(audioEncoder&&audioEncoder.state!=="closed")audioEncoder.close();};
           const fitModeValue=fitMode;
           let previousProgress=0;
           updateRenderProgress(.05,"Encoding MP4 video and audio locally…");
@@ -817,7 +819,9 @@
             let videoFrameCallback=0;
             const encodeVideoFrame=(mediaTime,firstFrame)=>{
               if(encodingFailure)throw encodingFailure;
-              if(mediaTime>=range.end)return;
+              if(mediaTime>=range.end||state.cancelRequested)return;
+              // Back-pressure: if the encoder is behind, skip this frame instead of piling up raw frames in memory.
+              if(!firstFrame&&videoEncoder.encodeQueueSize>6){droppedFrames++;return;}
               if(!drawExportFrame(output,outputContext,fitModeValue))return;
               const mediaElapsed=Math.max(0,Math.min(range.end-range.start,mediaTime-range.start)),timestamp=Math.round((previousProgress+mediaElapsed)*1000000);
               if(timestamp<=lastVideoTimestamp||(!firstFrame&&timestamp-lastVideoTimestamp<frameDuration*.8))return;
@@ -864,7 +868,7 @@
           const buffer=muxer.target.buffer;if(!buffer||!buffer.byteLength)throw new Error("The MP4 encoder produced an empty file.");
           return new Blob([buffer],{type:"video/mp4"});
         }finally{
-          audioCaptureEnabled=false;URL.revokeObjectURL(moduleUrl);
+          audioCaptureEnabled=false;state.exportAbort=null;audioQueue.length=0;URL.revokeObjectURL(moduleUrl);
           if(audioNode){audioNode.port.onmessage=null;audioNode.disconnect();audioNode.port.close();}
           if(mixedAudioSource)mixedAudioSource.disconnect();
           if(mutedGain){mutedGain.disconnect();mutedGain=null;}
@@ -885,6 +889,7 @@
         let animationFrame=0,completedDuration=0;
         const paint=()=>{drawExportFrame(output,outputContext,fitMode);animationFrame=requestAnimationFrame(paint);};
         try{
+          state.exportAbort=()=>{cancelAnimationFrame(animationFrame);if(recorder.state!=="inactive"){try{recorder.stop();}catch{}}stream.getVideoTracks().forEach((track)=>track.stop());chunks.length=0;};
           video.pause();video.playbackRate=1;paint();recorder.start(1000);
           for(let index=0;index<ranges.length;index++){
             if(state.cancelRequested)throw new Error("Export canceled.");
@@ -910,7 +915,7 @@
           const blob=new Blob(chunks,{type:mimeType});if(!blob.size)throw new Error("No video data was recorded. Try a different browser or video format.");
           return blob;
         }finally{
-          cancelAnimationFrame(animationFrame);
+          cancelAnimationFrame(animationFrame);state.exportAbort=null;
           if(recorder.state!=="inactive")recorder.stop();
           stream.getVideoTracks().forEach((track)=>track.stop());
         }
@@ -956,13 +961,16 @@
         
         updateRenderProgress(0,"Preparing local render…");
         try{
+          await new Promise((resolve)=>setTimeout(resolve,0));
           await activateClip(ranges[0].clipId,ranges[0].start);
-          video.playbackRate=1;
+          video.playbackRate=1;updateRenderProgress(.01,"Preparing local render…");
+          if(state.cancelRequested)throw new Error("Export canceled.");
           const outputSize=getExportDimensions();output.width=outputSize.width;output.height=outputSize.height;
           if(!output.width||!output.height)throw new Error("The selected video has no decoded frame to export.");
           let blob;
           if(format==="mp4"){
             const config=await getMP4WebCodecsConfig(outputSize);
+            updateRenderProgress(.03,"Preparing local render…");if(state.cancelRequested)throw new Error("Export canceled.");
             if(config){
               try{blob=await renderMP4WithWebCodecs(ranges,renderedDuration,output,outputContext,$("#exportFit").value,config);}
               catch(error){
@@ -982,7 +990,8 @@
           state.downloadUrl=URL.createObjectURL(blob);link.href=state.downloadUrl;link.download=`${title.replace(/[^\w-]+/g,"-").replace(/^-|-$/g,"").slice(0,60)||"short"}.${extension}`;link.hidden=false;link.click();
           updateRenderProgress(1,"Render complete.");setStatus($("#renderStatus"),`Clip rendered as ${extension.toUpperCase()}. If it did not download automatically, click Save rendered clip.`,"success");
         }finally{
-          video.playbackRate=originalPlaybackRate;video.pause();state.exporting=false;
+          video.playbackRate=originalPlaybackRate;video.pause();state.exporting=false;state.exportAbort=null;
+          output.width=0;output.height=0;if(state.blurCanvas){state.blurCanvas.width=0;state.blurCanvas.height=0;}
           if(state.musicAudio){state.musicAudio.pause();$("#toggleMusic").textContent="Play";}
           if(restoreClipId&&getClipById(restoreClipId)){try{await activateClip(restoreClipId,restoreTime);}catch(error){setStatus($("#renderStatus"),`Export finished, but the preview could not return to its previous position: ${error.message}`,"error");}}
           state.busy=false;state.cancelRequested=false;state.ffmpeg=null;$("#renderProgress").hidden=true;$("#cancelRender").disabled=false;$("#exportAspect").disabled=false;$("#exportFit").disabled=false;$("#exportQuality").disabled=false;$("#exportFormat").disabled=false;$("#longFormMode").disabled=false;$("#shortFormMode").disabled=false;setLoaded(Boolean(state.clips.length));renderClipList();updateShortFormatStatus();updateAIAvailability();
