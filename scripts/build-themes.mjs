@@ -169,5 +169,20 @@ for (const [name, a] of Object.entries(ACCENTS)) {
 }
 // hand-tuned colours that read better than an automatic inversion
 css += `\n/* hand-tuned */\n:root[data-theme="dark"] .audio-lane .music-clip,:root[data-theme="midnight"] .audio-lane .music-clip{background:#1f5a4c;border-color:#34b58b;color:#d9f6ec}\n`;
+// ---- hand-written polish layer: prefix every selector so it beats the generated theme twins ----
+function prefixPolish(blocksIn) {
+  let out = "";
+  for (const b of blocksIn) {
+    if (b.prelude.startsWith("@media")) out += `${b.prelude}{${prefixPolish(splitBlocks(b.body))}}`;
+    else if (b.prelude.startsWith("@")) continue;
+    else out += b.prelude.split(",").map((x) => `:root:root ${x.trim()}`).join(",") + `{${b.body.trim()}}\n`;
+  }
+  return out;
+}
+const polishSrc = readFileSync(join(root, "polish.css"), "utf8").replace(/\r\n/g, "\n").replace(/\/\*[\s\S]*?\*\//g, "");
+css += `\n/* tokens for every theme */\n:root{--hi:rgba(255,255,255,.6);--line-strong:rgba(16,23,20,.22);--raised-hover:#f1f3ef}\n`;
+css += `:root[data-theme="dark"]{--bg:#121316;--panel:#181a1f;--raised:#22252c;--raised-hover:#292d35;--line:rgba(255,255,255,.08);--line-strong:rgba(255,255,255,.16);--hi:rgba(255,255,255,.04);--text:#e7e9ee;--muted:#98a0ad;--ink:#fff;--focus:0 0 0 2px #181a1f,0 0 0 4px var(--accent)}\n`;
+css += `:root[data-theme="midnight"]{--bg:#0a0d17;--panel:#10152a;--raised:#1a2140;--raised-hover:#222a4d;--line:rgba(150,170,255,.11);--line-strong:rgba(150,170,255,.22);--hi:rgba(150,170,255,.05);--text:#e6e9f7;--muted:#9aa3c4;--ink:#fff}\n`;
+css += `\n/* polish layer */\n` + prefixPolish(splitBlocks(polishSrc));
 writeFileSync(join(root, "themes.css"), css.replace(/\n/g, "\r\n"));
 console.log(`themes.css: ${(css.length / 1024).toFixed(1)} KB`);
