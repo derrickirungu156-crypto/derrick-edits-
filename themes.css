@@ -509,3 +509,24 @@
 :root:root .ai-progress .button{min-height:24px;padding:0 10px;font-size:11px}
 :root:root .ai-forget{justify-self:start;min-height:24px;font-size:11px}
 :root:root .ai-progress[hidden],:root:root .ai-forget[hidden]{display:none}
+:root:root .rail-tab{position:relative}
+:root:root .rail-badge{position:absolute;top:3px;right:5px;min-width:15px;height:15px;padding:0 4px;border-radius:99px;background:var(--accent);color:var(--ink);font:700 9px/15px system-ui,sans-serif;text-align:center;font-variant-numeric:tabular-nums;box-shadow:0 0 0 2px var(--panel)}
+:root:root .rail-badge[hidden]{display:none}
+:root:root .clips-panel{display:grid;align-content:start;gap:10px}
+:root:root .clips-panel[hidden]{display:none}
+:root:root .made-list{display:grid;gap:10px}
+:root:root .made-clip{display:grid;gap:8px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--raised);transition:border-color .12s,box-shadow .12s}
+:root:root .made-clip:hover{border-color:var(--line-strong)}
+:root:root .made-clip.active{border-color:color-mix(in srgb,var(--accent) 60%,transparent);box-shadow:0 0 14px -4px color-mix(in srgb,var(--accent) 50%,transparent)}
+:root:root .made-thumb{position:relative;display:block;width:100%;aspect-ratio:16/9;padding:0;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:var(--bg);cursor:pointer}
+:root:root .made-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+:root:root .made-thumb-empty{display:grid;place-items:center;height:100%;color:var(--muted);font-size:20px}
+:root:root .made-badge{position:absolute;bottom:5px;padding:1px 6px;border-radius:5px;background:rgba(0,0,0,.65);color:#fff;font:600 10px/16px system-ui,sans-serif;font-variant-numeric:tabular-nums}
+:root:root .made-aspect{left:5px}
+:root:root .made-dur{right:5px}
+:root:root .made-body{display:grid;gap:6px;min-width:0}
+:root:root .made-title{width:100%;min-height:28px;padding:3px 8px;font-weight:650;font-size:13px}
+:root:root .made-meta{display:flex;flex-wrap:wrap;gap:4px 12px;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+:root:root .made-tags{color:var(--muted);font-size:11px;line-height:1.4}
+:root:root .made-actions{display:flex;flex-wrap:wrap;gap:6px}
+:root:root .made-actions .button{min-height:26px;padding:0 9px;font-size:11px}

@@ -71,6 +71,7 @@
         <button class="rail-tab" id="tab-audio" type="button" role="tab" aria-selected="false" aria-controls="panel-audio" data-tab="audio"><span aria-hidden="true">♫</span><small>Audio</small></button>
         <button class="rail-tab" id="tab-color" type="button" role="tab" aria-selected="false" aria-controls="panel-color" data-tab="color"><span aria-hidden="true">◐</span><small>Color</small></button>
         <button class="rail-tab" id="tab-ai" type="button" role="tab" aria-selected="false" aria-controls="panel-ai" data-tab="ai"><span aria-hidden="true">✦</span><small>AI Shorts</small></button>
+        <button class="rail-tab" id="tab-clips" type="button" role="tab" aria-selected="false" aria-controls="panel-clips" data-tab="clips"><span aria-hidden="true">✂</span><small>Clips</small><b class="rail-badge" id="clipsBadge" hidden>0</b></button>
         <button class="rail-tab" id="tab-export" type="button" role="tab" aria-selected="false" aria-controls="panel-export" data-tab="export"><span aria-hidden="true">⇪</span><small>Export</small></button>
       </nav>
       <aside class="tool-drawer" aria-label="Active tool controls">
@@ -174,6 +175,13 @@
             <div class="ai-composer-foot"><span class="ai-hint">Ctrl+Enter to send</span><button class="button primary ai-send" id="generateShorts" type="button" disabled>✦ Generate Shorts</button></div>
           </div>
         </section>
+        <section class="drawer-panel clips-panel" id="panel-clips" role="tabpanel" aria-labelledby="tab-clips" data-panel="clips" hidden>
+          <div class="drawer-heading"><h2>Clips</h2><span class="eyebrow">Saved on this device</span></div>
+          <p class="help">Clips you use from AI Shorts or export are saved here with their range, framing, captions, audio and colour. Open one to keep editing it.</p>
+          <button class="button primary" id="saveClipPanel" type="button">Save current range as clip</button>
+          <div class="status" id="madeClipsStatus" role="status" aria-live="polite"></div>
+          <div class="made-list" id="madeClipsList"></div>
+        </section>
             <section class="drawer-panel export-panel" id="panel-export" role="tabpanel" aria-labelledby="tab-export" data-panel="export" hidden>
       <div class="drawer-heading"><h2 id="exportDialogTitle">Export</h2><span class="eyebrow">Renders on this device</span></div>
       <div class="export-panel-body">
@@ -268,6 +276,7 @@
           <button class="button danger" id="deleteSegment" type="button" disabled title="Delete the piece at the playhead and close the gap">Delete</button>
           <button class="button toggle-button active" id="rippleToggle" type="button" aria-pressed="true" title="Ripple delete closes the gap after deleting a piece">Ripple</button>
           <button class="button" id="addMarker" type="button" disabled title="Add a marker at the playhead [M]">＋ Marker</button>
+          <button class="button" id="saveClip" type="button" title="Save the In/Out range as a clip in Clips">⌑ Save clip</button>
           <label class="zoom-control" for="timelineZoom"><span>−</span><input id="timelineZoom" type="range" min="1" max="4" step="0.25" value="1" aria-label="Timeline zoom"><span>＋</span><output id="timelineZoomValue">1×</output></label>
           <button class="button toggle-button active" id="snapToggle" type="button" aria-pressed="true" title="Snap timeline seeks to the nearest edit or marker">Snap</button>
         </div>

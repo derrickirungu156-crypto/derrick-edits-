@@ -84,3 +84,25 @@ input[type=text]:focus,input[type=number]:focus,textarea:focus,select:focus{bord
 .ai-progress .button{min-height:24px;padding:0 10px;font-size:11px}
 .ai-forget{justify-self:start;min-height:24px;font-size:11px}
 .ai-progress[hidden],.ai-forget[hidden]{display:none}
+
+/* ---- Clips tab ---- */
+.rail-tab{position:relative}
+.rail-badge{position:absolute;top:3px;right:5px;min-width:15px;height:15px;padding:0 4px;border-radius:99px;background:var(--accent);color:var(--ink);font:700 9px/15px system-ui,sans-serif;text-align:center;font-variant-numeric:tabular-nums;box-shadow:0 0 0 2px var(--panel)}
+.rail-badge[hidden]{display:none}
+.clips-panel{display:grid;align-content:start;gap:10px}
+.clips-panel[hidden]{display:none}
+.made-list{display:grid;gap:10px}
+.made-clip{display:grid;gap:8px;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--raised);transition:border-color .12s,box-shadow .12s}
+.made-clip:hover{border-color:var(--line-strong)}
+.made-clip.active{border-color:color-mix(in srgb,var(--accent) 60%,transparent);box-shadow:0 0 14px -4px color-mix(in srgb,var(--accent) 50%,transparent)}
+.made-thumb{position:relative;display:block;width:100%;aspect-ratio:16/9;padding:0;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:var(--bg);cursor:pointer}
+.made-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.made-thumb-empty{display:grid;place-items:center;height:100%;color:var(--muted);font-size:20px}
+.made-badge{position:absolute;bottom:5px;padding:1px 6px;border-radius:5px;background:rgba(0,0,0,.65);color:#fff;font:600 10px/16px system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.made-aspect{left:5px}.made-dur{right:5px}
+.made-body{display:grid;gap:6px;min-width:0}
+.made-title{width:100%;min-height:28px;padding:3px 8px;font-weight:650;font-size:13px}
+.made-meta{display:flex;flex-wrap:wrap;gap:4px 12px;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+.made-tags{color:var(--muted);font-size:11px;line-height:1.4}
+.made-actions{display:flex;flex-wrap:wrap;gap:6px}
+.made-actions .button{min-height:26px;padding:0 9px;font-size:11px}

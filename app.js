@@ -949,7 +949,7 @@
           state.ffmpeg=null;if(ffmpeg)ffmpeg.terminate();
         }
       }
-      async function renderRange(start,end,title){
+      async function renderRange(start,end,title,options={}){
         if(state.busy)return;stopClipPreview();stopExportPreview(true);const ranges=getClipRanges(start,end);
         if(!ranges.length)throw new Error("The selected source range contains no remaining video pieces.");
         const renderedDuration=ranges.reduce((total,range)=>total+range.end-range.start,0);
@@ -988,7 +988,7 @@
           if(!blob.size)throw new Error("The local encoder produced an empty file.");
           const extension=format==="mp4"?"mp4":"webm",link=$("#saveRenderedClip");
           state.downloadUrl=URL.createObjectURL(blob);link.href=state.downloadUrl;link.download=`${title.replace(/[^\w-]+/g,"-").replace(/^-|-$/g,"").slice(0,60)||"short"}.${extension}`;link.hidden=false;link.click();
-          updateRenderProgress(1,"Render complete.");setStatus($("#renderStatus"),`Clip rendered as ${extension.toUpperCase()}. If it did not download automatically, click Save rendered clip.`,"success");
+          updateRenderProgress(1,"Render complete.");try{saveMadeClip({title:options.clipTitle,auto:true});}catch{}setStatus($("#renderStatus"),`Clip rendered as ${extension.toUpperCase()}. If it did not download automatically, click Save rendered clip.`,"success");
         }finally{
           video.playbackRate=originalPlaybackRate;video.pause();state.exporting=false;state.exportAbort=null;
           output.width=0;output.height=0;if(state.blurCanvas){state.blurCanvas.width=0;state.blurCanvas.height=0;}
@@ -1413,8 +1413,8 @@
       });
       function renderShorts(){
         $("#shortList").innerHTML=state.shorts.map((x,i)=>`<article class="short-card"><div class="short-title">${safeText(x.title)}</div><div class="short-reason">${formatTime(x.start,true)}–${formatTime(x.end,true)} · ${safeText(x.reason)}</div><div class="short-actions"><button class="button" data-use="${i}" type="button">Use range</button><button class="button primary" data-render="${i}" type="button">Render locally</button></div></article>`).join("");
-        $("#shortList").querySelectorAll("[data-use]").forEach((b)=>b.addEventListener("click",()=>{const x=state.shorts[Number(b.dataset.use)],range=getSequenceRangeForSource(state.activeClipId,x.start,x.end);if(!range){setStatus($("#renderStatus"),"This suggestion no longer overlaps a piece in the edited timeline.","error");return;}$("#inPoint").value=String(Number(range.start.toFixed(3)));$("#outPoint").value=String(Number(range.end.toFixed(3)));updateTimelineSelection();updateExportSummary();seekSequenceTime(range.start);$("#renderStatus").textContent=`Range set to “${x.title}”.`;}));
-        $("#shortList").querySelectorAll("[data-render]").forEach((b)=>b.addEventListener("click",async()=>{const x=state.shorts[Number(b.dataset.render)],range=getSequenceRangeForSource(state.activeClipId,x.start,x.end);if(!range){setStatus($("#renderStatus"),"This suggestion no longer overlaps a piece in the edited timeline.","error");return;}try{await renderRange(range.start,range.end,x.title);}catch(error){setStatus($("#renderStatus"),error.message,"error");}}));
+        $("#shortList").querySelectorAll("[data-use]").forEach((b)=>b.addEventListener("click",()=>{const x=state.shorts[Number(b.dataset.use)],range=getSequenceRangeForSource(state.activeClipId,x.start,x.end);if(!range){setStatus($("#renderStatus"),"This suggestion no longer overlaps a piece in the edited timeline.","error");return;}$("#inPoint").value=String(Number(range.start.toFixed(3)));$("#outPoint").value=String(Number(range.end.toFixed(3)));updateTimelineSelection();updateExportSummary();seekSequenceTime(range.start);$("#renderStatus").textContent=`Range set to “${x.title}”.`;saveMadeClip({title:x.title,auto:true});}));
+        $("#shortList").querySelectorAll("[data-render]").forEach((b)=>b.addEventListener("click",async()=>{const x=state.shorts[Number(b.dataset.render)],range=getSequenceRangeForSource(state.activeClipId,x.start,x.end);if(!range){setStatus($("#renderStatus"),"This suggestion no longer overlaps a piece in the edited timeline.","error");return;}try{await renderRange(range.start,range.end,x.title,{clipTitle:x.title});}catch(error){setStatus($("#renderStatus"),error.message,"error");}}));
       }
       $("#clearSession").addEventListener("click",()=>{
         if(!confirm("Clear the current video, its edits and the autosaved copy on this device? Your saved API key will remain."))return;autosaveClear();
@@ -1431,7 +1431,7 @@
         let opening=null;
         const open=()=>opening||(opening=new Promise((resolve,reject)=>{const request=indexedDB.open("derricks-edits",1);request.onupgradeneeded=()=>{request.result.createObjectStore("kv");request.result.createObjectStore("files");};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);}));
         const run=async(store,mode,work)=>{const db=await open();return new Promise((resolve,reject)=>{const tx=db.transaction(store,mode);const request=work(tx.objectStore(store));tx.oncomplete=()=>resolve(request&&request.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});};
-        return{get:(store,key)=>run(store,"readonly",(s)=>s.get(key)),put:(store,key,value)=>run(store,"readwrite",(s)=>s.put(value,key)),clear:(store)=>run(store,"readwrite",(s)=>s.clear())};
+        return{get:(store,key)=>run(store,"readonly",(s)=>s.get(key)),put:(store,key,value)=>run(store,"readwrite",(s)=>s.put(value,key)),clear:(store)=>run(store,"readwrite",(s)=>s.clear()),del:(store,key)=>run(store,"readwrite",(s)=>s.delete(key))};
       })();
       let autosaveSignature="",autosaveFilesKey="",autosaveStopped=false,autosaveRestoring=false,autosaveSaving=false;
       function autosaveSnapshot(){
@@ -1464,7 +1464,7 @@
       }
       async function autosaveClear(){
         autosaveSignature="";autosaveFilesKey="";autosaveStopped=false;$("#autosaveStatus").textContent="";
-        try{await sessionDb.clear("kv");await sessionDb.clear("files");}catch(error){console.warn("Could not clear the saved session.",error);}
+        try{await sessionDb.del("kv","session");await sessionDb.clear("files");}catch(error){console.warn("Could not clear the saved session.",error);}
       }
       async function restoreSavedSession(){
         const banner=$("#restoreBanner");
@@ -1498,6 +1498,114 @@
       }
       $("#restoreSession").addEventListener("click",restoreSavedSession);
       $("#discardSession").addEventListener("click",()=>{$("#restoreBanner").hidden=true;autosaveClear();});
+      /* ---- Made Clips: saved ranges with their framing, captions, audio and colour, kept in IndexedDB ---- */
+      let madeClips=[],madeClipsTimer=0,madeActiveId=null;
+      const madeId=()=>"mc"+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+      function persistMadeClips(){clearTimeout(madeClipsTimer);madeClipsTimer=setTimeout(()=>{if(!window.indexedDB)return;sessionDb.put("kv","madeClips",{v:1,items:madeClips}).catch((error)=>console.warn("Could not save Made Clips.",error));},300);}
+      function nextClipTitle(){const used=madeClips.map((c)=>{const m=/^Clip #(\d+)$/.exec(c.title);return m?Number(m[1]):0;});return `Clip #${Math.max(0,...used)+1}`;}
+      function findSourceClip(piece){return state.clips.find((clip)=>clip.id===piece.clipId)||state.clips.find((clip)=>clip.file.name===piece.name&&clip.file.size===piece.size)||null;}
+      function madeClipSignature(pieces,aspect,fit){return JSON.stringify([pieces.map((p)=>[p.name,p.size,Number(p.start.toFixed(2)),Number(p.end.toFixed(2))]),aspect,fit]);}
+      function captureClipThumb(url,time){
+        return new Promise((resolve)=>{
+          const media=document.createElement("video");media.muted=true;media.preload="auto";media.playsInline=true;let done=false,timer=0;
+          const finish=(data)=>{if(done)return;done=true;clearTimeout(timer);media.onloadedmetadata=media.onseeked=media.onerror=null;media.removeAttribute("src");media.load();resolve(data);};
+          timer=setTimeout(()=>finish(null),8000);
+          media.onloadedmetadata=()=>{try{media.currentTime=Math.min(Math.max(0,time),Math.max(0,media.duration-.05));}catch{finish(null);}};
+          media.onseeked=()=>{try{const width=240,height=Math.max(2,Math.round(width*media.videoHeight/media.videoWidth))||135,canvas=document.createElement("canvas");canvas.width=width;canvas.height=height;canvas.getContext("2d").drawImage(media,0,0,width,height);const data=canvas.toDataURL("image/jpeg",.72);canvas.width=0;finish(data);}catch{finish(null);}};
+          media.onerror=()=>finish(null);media.src=url;
+        });
+      }
+      function snapshotMadeClip(){
+        const range=getClipRange(),pieces=getClipRanges(range.start,range.end).map((r)=>{const clip=getClipById(r.clipId);return{clipId:r.clipId,name:clip?clip.file.name:"",size:clip?clip.file.size:0,start:r.start,end:r.end};});
+        if(!pieces.length)throw new Error("The selected range contains no video.");
+        const overlaps=(item)=>pieces.some((p)=>p.clipId===item.clipId&&item.start<p.end&&item.end>p.start);
+        return{
+          pieces,seqStart:range.start,seqEnd:range.end,duration:pieces.reduce((t,p)=>t+p.end-p.start,0),
+          aspect:$("#exportAspect").value,fit:$("#exportFit").value,
+          settings:{quality:$("#exportQuality").value,fps:$("#exportFps")?$("#exportFps").value:null,format:$("#exportFormat").value},
+          texts:state.texts.filter(overlaps).map((item)=>({...item})),
+          audio:{sourceVolume:state.sourceVolume,sourceMuted:state.sourceMuted,music:state.musicFile?{name:state.musicFile.name,volume:state.musicVolume,start:state.musicStart||0,begin:state.musicBegin||0,end:state.musicEnd,fadeIn:state.musicFadeIn,fadeOut:state.musicFadeOut}:null},
+          color:{brightness:$("#colorBrightness").value,contrast:$("#colorContrast").value,saturation:$("#colorSaturation").value}
+        };
+      }
+      async function saveMadeClip({title,auto=false,reuseId=null}={}){
+        let snap;try{snap=snapshotMadeClip();}catch(error){if(!auto)toast(error.message);return null;}
+        const signature=madeClipSignature(snap.pieces,snap.aspect,snap.fit);
+        const existing=reuseId?madeClips.find((c)=>c.id===reuseId):auto?madeClips.find((c)=>c.signature===signature):null;
+        if(existing){Object.assign(existing,snap,{signature,updatedAt:Date.now()});persistMadeClips();renderMadeClips();return existing;}
+        const entry={id:madeId(),title:(title||"").trim().slice(0,80)||nextClipTitle(),createdAt:Date.now(),updatedAt:Date.now(),thumb:null,signature,...snap};
+        madeClips.unshift(entry);persistMadeClips();renderMadeClips();
+        const source=findSourceClip(snap.pieces[0]);
+        if(source){const thumb=await captureClipThumb(source.url,snap.pieces[0].start);if(thumb&&madeClips.includes(entry)){entry.thumb=thumb;persistMadeClips();renderMadeClips();}}
+        return entry;
+      }
+      function resolveMadeClipRange(entry){
+        const mapped=entry.pieces.map((p)=>{const clip=findSourceClip(p);return clip?{clip,piece:p}:null;});
+        if(mapped.some((m)=>!m))return{error:`Load “${entry.pieces.find((p)=>!findSourceClip(p)).name||"the source video"}” to edit this clip.`};
+        const first=mapped[0],last=mapped[mapped.length-1];
+        const a=getSequenceRangeForSource(first.clip.id,first.piece.start,first.piece.end),b=mapped.length===1?a:getSequenceRangeForSource(last.clip.id,last.piece.start,last.piece.end);
+        if(a&&b&&b.end>a.start)return{start:a.start,end:b.end};
+        if(entry.seqEnd<=sequenceDuration()+.001)return{start:entry.seqStart,end:entry.seqEnd};
+        return{error:"This clip's section is no longer in the edited timeline."};
+      }
+      function setSelectValue(selector,value){const element=$(selector);if(!element||value==null||![...element.options].some((o)=>o.value===value))return;if(element.value!==value){element.value=value;element.dispatchEvent(new Event("change"));}}
+      async function loadMadeClip(id){
+        const entry=madeClips.find((c)=>c.id===id);if(!entry)return false;
+        if(state.busy){toast("Wait for the current task to finish.");return false;}
+        if(!state.loaded){toast(`Load “${entry.pieces[0].name||"the source video"}” to edit this clip.`);return false;}
+        const range=resolveMadeClipRange(entry);if(range.error){toast(range.error);return false;}
+        stopClipPreview();stopExportPreview(true);state.fitChosen=true;
+        setSelectValue("#exportAspect",entry.aspect);setSelectValue("#exportFit",entry.fit);
+        setSelectValue("#exportQuality",entry.settings&&entry.settings.quality);setSelectValue("#exportFps",entry.settings&&entry.settings.fps);setSelectValue("#exportFormat",entry.settings&&entry.settings.format);
+        if(entry.color){$("#colorBrightness").value=entry.color.brightness;$("#colorContrast").value=entry.color.contrast;$("#colorSaturation").value=entry.color.saturation;applyColorAdjustments();}
+        if(entry.audio){state.sourceVolume=entry.audio.sourceVolume;state.sourceMuted=Boolean(entry.audio.sourceMuted);applySourceGain();syncSourceAudioUI();const m=entry.audio.music;if(m&&state.musicFile&&state.musicFile.name===m.name){state.musicVolume=m.volume;state.musicStart=m.start;state.musicBegin=m.begin;state.musicEnd=m.end;state.musicFadeIn=m.fadeIn;state.musicFadeOut=m.fadeOut;try{syncMusicInputs();}catch{}}}
+        const missing=(entry.texts||[]).map((t)=>{const clip=findSourceClip({clipId:t.clipId,name:(entry.pieces.find((p)=>p.clipId===t.clipId)||{}).name,size:(entry.pieces.find((p)=>p.clipId===t.clipId)||{}).size});return clip?{...t,clipId:clip.id}:null;}).filter((t)=>t&&!state.texts.some((x)=>x.clipId===t.clipId&&x.text===t.text&&Math.abs(x.start-t.start)<.01&&Math.abs(x.end-t.end)<.01));
+        if(missing.length){saveEditHistory();missing.forEach((t)=>state.texts.push({...t,id:madeId()}));renderTexts();renderTimeline();drawOverlay();}
+        $("#inPoint").value=String(Number(range.start.toFixed(3)));$("#outPoint").value=String(Number(range.end.toFixed(3)));
+        updateTimelineSelection();updateExportSummary();updateExportDimensions();seekSequenceTime(range.start);
+        madeActiveId=id;renderMadeClips();setStatus($("#madeClipsStatus"),`“${entry.title}” is loaded in the workspace and timeline. Trim, caption or recolour it, then press Update.`,"success");
+        return true;
+      }
+      function describeMadeClip(entry){
+        const parts=[];const caps=(entry.texts||[]).length;if(caps)parts.push(`${caps} caption${caps===1?"":"s"}`);
+        if(entry.audio&&(entry.audio.sourceMuted||entry.audio.sourceVolume!==1))parts.push(entry.audio.sourceMuted?"original muted":`original ${Math.round(entry.audio.sourceVolume*100)}%`);
+        if(entry.audio&&entry.audio.music)parts.push("music");
+        if(entry.color&&(entry.color.brightness!=="100"||entry.color.contrast!=="100"||entry.color.saturation!=="100"))parts.push("colour adjusted");
+        parts.push(entry.fit==="blur"?"blurred fit":entry.fit==="fill"?"fill":"fit");return parts.join(" · ");
+      }
+      function renderMadeClips(){
+        const badge=$("#clipsBadge");badge.textContent=String(madeClips.length);badge.hidden=!madeClips.length;$("#tab-clips").setAttribute("aria-label",madeClips.length?`Clips, ${madeClips.length} saved`:"Clips");
+        const list=$("#madeClipsList");
+        if(!madeClips.length){list.innerHTML='<div class="empty-list">No clips yet. Use a suggestion in AI Shorts, export a range, or press Save as Clip.</div>';return;}
+        list.innerHTML="";
+        madeClips.forEach((entry)=>{
+          const card=document.createElement("article");card.className=`made-clip${entry.id===madeActiveId?" active":""}`;card.dataset.id=entry.id;
+          const aspectLabel=entry.aspect==="source"?"Source":entry.aspect;
+          card.innerHTML=`<button class="made-thumb" type="button" data-act="load" aria-label="Open this clip in the workspace">${entry.thumb?`<img alt="" src="${entry.thumb}">`:'<span class="made-thumb-empty" aria-hidden="true">▶</span>'}<span class="made-badge made-aspect">${safeText(aspectLabel)}</span><span class="made-badge made-dur">${formatTime(entry.duration,false)}</span></button><div class="made-body"><input class="made-title" type="text" maxlength="80" aria-label="Clip title"><div class="made-meta"><span>In ${formatTime(entry.pieces[0].start,true)}</span><span>Out ${formatTime(entry.pieces[entry.pieces.length-1].end,true)}</span></div><div class="made-tags">${safeText(describeMadeClip(entry))}</div><div class="made-actions"><button class="button primary" type="button" data-act="edit">Edit in Timeline</button><button class="button" type="button" data-act="preview">Preview</button><button class="button" type="button" data-act="export">Export</button><button class="button" type="button" data-act="duplicate">Duplicate</button>${entry.id===madeActiveId?'<button class="button" type="button" data-act="update">Update</button>':""}<button class="button subtle danger" type="button" data-act="delete">Delete</button></div></div>`;
+          card.querySelector(".made-title").value=entry.title;list.appendChild(card);
+        });
+      }
+      $("#madeClipsList").addEventListener("click",async(event)=>{
+        const button=event.target.closest("[data-act]"),card=event.target.closest(".made-clip");if(!button||!card)return;
+        const id=card.dataset.id,entry=madeClips.find((c)=>c.id===id);if(!entry)return;
+        try{
+          switch(button.dataset.act){
+            case"load":await loadMadeClip(id);break;
+            case"edit":if(await loadMadeClip(id))$("#tab-review").click();break;
+            case"preview":if(await loadMadeClip(id)){const preview=$("#previewClip");if(!preview.disabled)preview.click();}break;
+            case"export":if(await loadMadeClip(id)){$("#tab-export").click();await exportSelectedRange();}break;
+            case"duplicate":{const copy={...entry,id:madeId(),title:`${entry.title} copy`.slice(0,80),createdAt:Date.now(),updatedAt:Date.now(),signature:entry.signature+"#"+madeId()};madeClips.splice(madeClips.indexOf(entry)+1,0,copy);persistMadeClips();renderMadeClips();setStatus($("#madeClipsStatus"),`Duplicated “${entry.title}”.`,"success");break;}
+            case"update":{const updated=await saveMadeClip({reuseId:id});if(updated)setStatus($("#madeClipsStatus"),`“${updated.title}” updated from the current range and settings.`,"success");break;}
+            case"delete":if(confirm(`Delete “${entry.title}”? This only removes the saved clip, not your video.`)){madeClips=madeClips.filter((c)=>c.id!==id);if(madeActiveId===id)madeActiveId=null;persistMadeClips();renderMadeClips();setStatus($("#madeClipsStatus"),"Clip deleted.","");}break;
+          }
+        }catch(error){toast(error.message||"That clip action failed.");}
+      });
+      $("#madeClipsList").addEventListener("change",(event)=>{if(!event.target.classList.contains("made-title"))return;const id=event.target.closest(".made-clip").dataset.id,entry=madeClips.find((c)=>c.id===id);if(!entry)return;entry.title=event.target.value.trim().slice(0,80)||nextClipTitle();event.target.value=entry.title;persistMadeClips();});
+      $("#madeClipsList").addEventListener("keydown",(event)=>{if(event.target.classList.contains("made-title")&&event.key==="Enter")event.target.blur();});
+      async function saveCurrentRangeAsClip(){const entry=await saveMadeClip({});if(entry){setStatus($("#madeClipsStatus"),`Saved “${entry.title}” to Clips.`,"success");toast(`Saved “${entry.title}” to Clips.`);}}
+      $("#saveClip").addEventListener("click",saveCurrentRangeAsClip);$("#saveClipPanel").addEventListener("click",saveCurrentRangeAsClip);
+      (async()=>{if(!window.indexedDB)return;try{const stored=await sessionDb.get("kv","madeClips");if(stored&&Array.isArray(stored.items)){madeClips=stored.items.concat(madeClips.filter((c)=>!stored.items.some((s)=>s.id===c.id)));renderMadeClips();}}catch(error){console.warn("Made Clips unavailable.",error);}})();
+      renderMadeClips();
       if(window.indexedDB){setInterval(autosaveTick,3000);offerSavedSession();}
       /* ---------- Settings: appearance + saved keys ---------- */
       const THEME_KEY="derricks-edits-theme",ACCENT_KEY="derricks-edits-accent",THEME_COLORS={light:"#e8ebe6",dark:"#171b19",midnight:"#0d1220"};
