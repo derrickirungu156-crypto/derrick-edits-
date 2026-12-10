@@ -150,7 +150,7 @@
         return new Promise((resolve,reject)=>{
           let timeout;const cleanup=()=>{clearTimeout(timeout);video.removeEventListener("seeked",onSeek);video.removeEventListener("error",onError);};
           const finish=(error)=>{cleanup();error?reject(error):resolve();},onSeek=()=>finish(),onError=()=>finish(token!==undefined&&token!==state.sourceLoadToken?null:new Error("The browser could not seek to the selected clip."));
-          video.addEventListener("seeked",onSeek);video.addEventListener("error",onError);timeout=setTimeout(()=>finish(token!==undefined&&token!==state.sourceLoadToken?null:new Error("Timed out seeking within the selected clip.")),10000);
+          video.addEventListener("seeked",onSeek);video.addEventListener("error",onError);timeout=setTimeout(()=>{if(!video.seeking||Math.abs(video.currentTime-time)<.05){finish();return;}timeout=setTimeout(()=>finish(token!==undefined&&token!==state.sourceLoadToken?null:new Error("Timed out seeking within the selected clip.")),9400);},600);
           try{video.currentTime=time;}catch(error){finish(error);}
         });
       }
@@ -399,6 +399,7 @@
       }
       function renderNotes(){ $("#noteList").innerHTML=state.notes.length?state.notes.map((x)=>`<div class="list-row"><span class="list-main">${safeText(x.text)}</span><span class="list-meta">${safeText(getClipById(x.clipId).file.name)} · ${formatTime(x.time,true)}</span><button class="text-button" data-jump="${x.time}" data-clip-id="${x.clipId}">Go</button></div>`).join(""):'<div class="empty-list">No notes yet.</div>';$("#noteList").querySelectorAll("[data-jump]").forEach((b)=>b.addEventListener("click",()=>activateClip(b.dataset.clipId,Number(b.dataset.jump)).catch((error)=>toast(error.message))));}
       function renderTracks(){ $("#trackList").innerHTML=state.tracks.length?state.tracks.map((x,i)=>`<div class="list-row"><span class="list-main">Point ${i+1}</span><span class="list-meta">${safeText(getClipById(x.clipId).file.name)} · ${formatTime(x.time,true)}</span><button class="text-button" data-jump="${x.time}" data-clip-id="${x.clipId}">Go</button></div>`).join(""):'<div class="empty-list">Select Track point, then click a subject in the frame.</div>';$("#trackList").querySelectorAll("[data-jump]").forEach((b)=>b.addEventListener("click",()=>activateClip(b.dataset.clipId,Number(b.dataset.jump)).catch((error)=>toast(error.message))));}
+      function withTimeout(promise,ms,message){let timer;return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),ms);})]).finally(()=>clearTimeout(timer));}
       function clearRenderedClipDownload(){
         if(state.downloadUrl)URL.revokeObjectURL(state.downloadUrl);
         state.downloadUrl=null;$("#saveRenderedClip").hidden=true;$("#saveRenderedClip").removeAttribute("href");$("#saveRenderedClip").removeAttribute("download");
@@ -609,7 +610,7 @@
         return new Promise((resolve,reject)=>{
           let timeout;const cleanup=()=>{clearTimeout(timeout);media.removeEventListener("seeked",onSeek);media.removeEventListener("error",onError);};
           const finish=(error)=>{cleanup();error?reject(error):resolve();},onSeek=()=>finish(),onError=()=>finish(new Error("The preview could not seek to the selected edit range."));
-          media.addEventListener("seeked",onSeek);media.addEventListener("error",onError);timeout=setTimeout(()=>finish(new Error("Timed out seeking within the export preview.")),10000);
+          media.addEventListener("seeked",onSeek);media.addEventListener("error",onError);timeout=setTimeout(()=>{if(!media.seeking||Math.abs(media.currentTime-time)<.05){finish();return;}timeout=setTimeout(()=>finish(new Error("Timed out seeking within the export preview.")),9400);},600);
           try{media.currentTime=time;}catch(error){finish(error);}
         });
       }
@@ -716,7 +717,7 @@
       }
       function getAudioCaptureTrack(){
         const audioContext=ensureAudioGraph();
-        return audioContext.resume().then(()=>{
+        return withTimeout(audioContext.resume(),4000,"The browser blocked the audio engine. Click Export again so it can start audio capture.").then(()=>{
           const track=state.audioDestination.stream.getAudioTracks()[0];if(!track)throw new Error("The browser could not capture the clips' audio.");
           return track;
         });
@@ -761,7 +762,7 @@
         const audioConfig={codec:"mp4a.40.2",sampleRate,numberOfChannels:2,bitrate:160000};
         try{
           let audioSupport=await AudioEncoder.isConfigSupported(audioConfig),videoSupport=null;
-          for(const profile of ["6400","4d00","4200"]){const candidate={...videoConfig,codec:`avc1.${profile}${level}`};try{videoSupport=await VideoEncoder.isConfigSupported(candidate);}catch(error){videoSupport=null;}if(videoSupport&&videoSupport.supported){videoConfig.codec=candidate.codec;if(videoSupport.config&&videoSupport.config.bitrateMode===undefined){}break;}}
+          search:for(const profile of ["6400","4d00","4200"]){for(const acceleration of ["prefer-hardware","no-preference"]){const candidate={...videoConfig,codec:`avc1.${profile}${level}`,hardwareAcceleration:acceleration};try{videoSupport=await VideoEncoder.isConfigSupported(candidate);}catch(error){videoSupport=null;}if(videoSupport&&videoSupport.supported){videoConfig.codec=candidate.codec;videoConfig.hardwareAcceleration=acceleration;break search;}}}
           if(!videoSupport||!videoSupport.supported||!audioSupport.supported)return null;
           return{videoConfig,audioConfig,fps,sampleRate};
         }catch(error){
@@ -797,7 +798,7 @@
         try{
           videoEncoder=new VideoEncoder({output:(chunk,metadata)=>{try{muxer.addVideoChunk(chunk,metadata);}catch(error){failEncoding(error);}},error:failEncoding});
           audioEncoder=new AudioEncoder({output:(chunk,metadata)=>{if(chunk.timestamp>=maxAudioTimestamp)return;try{muxer.addAudioChunk(chunk,metadata);}catch(error){failEncoding(error);}},error:failEncoding});
-          await audioContext.audioWorklet.addModule(moduleUrl);
+          await withTimeout(audioContext.audioWorklet.addModule(moduleUrl),10000,"The audio capture module did not load. Reload the page and try again.");
           audioNode=new AudioWorkletNode(audioContext,"local-audio-capture",{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:"explicit"});
           mutedGain=audioContext.createGain();mutedGain.gain.value=0;
           mixedAudioSource=audioContext.createMediaStreamSource(state.audioDestination.stream);mixedAudioSource.connect(audioNode);audioNode.connect(mutedGain);mutedGain.connect(audioContext.destination);
@@ -810,7 +811,7 @@
           state.exportAbort=()=>{audioCaptureEnabled=false;audioQueue.length=0;queuedAudioFrames=0;if(videoEncoder&&videoEncoder.state!=="closed")videoEncoder.close();if(audioEncoder&&audioEncoder.state!=="closed")audioEncoder.close();};
           const fitModeValue=fitMode;
           let previousProgress=0;
-          updateRenderProgress(.05,"Encoding MP4 video and audio locally…");
+          const totalFrames=Math.max(1,Math.ceil(renderedDuration*config.fps));updateRenderProgress(.05,`Rendering frame 0 of ${totalFrames} (0%)…`);
           for(let index=0;index<ranges.length;index++){
             if(state.cancelRequested)throw new Error("Export canceled.");
             const range=ranges[index];setStatus($("#renderStatus"),`Encoding piece ${index+1} of ${ranges.length} locally…`,"");
@@ -846,7 +847,7 @@
                 if(!video.requestVideoFrameCallback&&video.readyState>=2){try{encodeVideoFrame(video.currentTime,frameCount===0||Math.abs(video.currentTime-range.start)<.001);}catch(error){finish(error);return;}}
                 const pieceElapsed=Math.max(0,Math.min(range.end-range.start,video.currentTime-range.start));
                 const overall=previousProgress+pieceElapsed;
-                updateRenderProgress(.05+.85*overall/renderedDuration,`Encoding piece ${index+1} of ${ranges.length} · ${Math.round(overall/renderedDuration*100)}%`);
+                updateRenderProgress(.05+.85*overall/renderedDuration,`Rendering frame ${Math.min(totalFrames,Math.round(overall*config.fps))} of ${totalFrames} (${Math.round(overall/renderedDuration*100)}%)…`);
                 if(video.currentTime>=range.end-.025||video.ended){finish();return;}
                 frame=requestAnimationFrame(check);
               };
@@ -861,7 +862,7 @@
           }
           if(encodingFailure)throw encodingFailure;
           encodeQueuedAudio(true);
-          await Promise.all([videoEncoder.flush(),audioEncoder.flush()]);
+          await new Promise((resolve)=>setTimeout(resolve,0));updateRenderProgress(.95,"Finishing the last frames…");await withTimeout(Promise.all([videoEncoder.flush(),audioEncoder.flush()]),120000,"The video encoder stopped responding while finishing. Try a lower resolution.");
           if(state.cancelRequested)throw new Error("Export canceled.");
           if(encodingFailure)throw encodingFailure;
           muxer.finalize();updateRenderProgress(.97,"Finalizing MP4 file locally…");
@@ -903,7 +904,7 @@
               const check=()=>{
                 if(state.cancelRequested){finish(new Error("Export canceled."));return;}
                 const elapsed=Math.max(0,Math.min(range.end-range.start,video.currentTime-range.start));
-                updateRenderProgress(Math.min(progressLimit,.05+progressLimit*(completedDuration+elapsed)/renderedDuration),`Rendering piece ${index+1} of ${ranges.length} · ${Math.round((completedDuration+elapsed)/renderedDuration*100)}%`);
+                updateRenderProgress(Math.min(progressLimit,.05+progressLimit*(completedDuration+elapsed)/renderedDuration),`Rendering frame ${Math.min(Math.ceil(renderedDuration*getExportFps()),Math.round((completedDuration+elapsed)*getExportFps()))} of ${Math.ceil(renderedDuration*getExportFps())} (${Math.round((completedDuration+elapsed)/renderedDuration*100)}%)…`);
                 if(video.currentTime>=range.end-.025||video.ended){finish();return;}
                 frame=requestAnimationFrame(check);
               };
@@ -1220,7 +1221,7 @@
         return new Promise((resolve,reject)=>{
           let timeout;const cleanup=()=>{clearTimeout(timeout);media.removeEventListener("seeked",onSeek);media.removeEventListener("error",onError);};
           const finish=(error)=>{cleanup();error?reject(error):resolve();},onSeek=()=>finish(),onError=()=>finish(new Error("The video could not seek to a frame for AI analysis."));
-          media.addEventListener("seeked",onSeek);media.addEventListener("error",onError);timeout=setTimeout(()=>finish(new Error("Timed out seeking while sampling video frames.")),10000);
+          media.addEventListener("seeked",onSeek);media.addEventListener("error",onError);timeout=setTimeout(()=>{if(!media.seeking||Math.abs(media.currentTime-time)<.05){finish();return;}timeout=setTimeout(()=>finish(new Error("Timed out seeking while sampling video frames.")),9400);},600);
           try{media.currentTime=time;}catch(error){finish(error);}
         });
       }
