@@ -94,7 +94,7 @@
             <button class="button tool-button" data-tool="measure" type="button"><span class="tool-symbol">↗</span> Measure distance</button>
             <button class="button tool-button" data-tool="track" type="button"><span class="tool-symbol">◎</span> Track point</button>
           </div>
-          <div class="track-instructions" id="toolHelp">Choose a tool, then click on the video. Measurements and track points are manual annotations; no automatic detection runs.</div>
+          <div class="track-instructions" id="toolHelp">Choose a tool, then click or tap the video. With Select, drag a caption to move it. Measurements and track points are manual annotations; no automatic detection runs.</div>
           <div class="drawer-subsection"><h3>Frame notes</h3><div class="field"><label for="noteInput">Note at current time</label><div class="inline"><input id="noteInput" type="text" placeholder="Describe this moment…" maxlength="160"><button class="button" id="saveNote" type="button" disabled>Add</button></div></div><div class="note-list" id="noteList"><div class="empty-list">No notes yet.</div></div></div>
           <div class="drawer-subsection"><h3>Track points</h3><div class="track-list" id="trackList"><div class="empty-list">Select Track point, then click a subject in the frame.</div></div></div>
         </section>
@@ -110,7 +110,7 @@
             <div class="field"><label for="overlayPosition">Placement</label><select id="overlayPosition"><option value="auto" selected>Auto</option><option value="top">Top</option><option value="center">Center</option><option value="bottom">Bottom</option></select></div>
           </div>
           <button class="button primary" id="addOverlayText" type="button" disabled style="width:100%;margin-top:10px">＋ Add at playhead</button>
-          <p class="help">Text is burned into local exports. Auto places captions at the bottom and titles near the top.</p>
+          <p class="help">Text is burned into local exports. Auto places captions at the bottom and titles near the top; drag any caption on the preview (mouse or finger) to put it anywhere.</p>
           <div class="auto-caption" id="autoCaptionBox">
             <button class="button" id="autoCaption" type="button">✦ Auto-caption with Gemini</button>
             <button class="button subtle danger" id="cancelAutoCaption" type="button" hidden>Cancel</button>
@@ -256,7 +256,7 @@
               <span class="mini-toolbar-label" id="miniToolbarLabel">Selected item</span>
               <div class="mini-toolbar-controls" id="miniTextControls">
                 <label for="miniTextSize">Size</label><select id="miniTextSize"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select>
-                <label for="miniTextPosition">Place</label><select id="miniTextPosition"><option value="auto">Auto</option><option value="top">Top</option><option value="center">Center</option><option value="bottom">Bottom</option></select>
+                <label for="miniTextPosition">Place</label><select id="miniTextPosition"><option value="auto">Auto</option><option value="top">Top</option><option value="center">Center</option><option value="bottom">Bottom</option><option value="custom" hidden>Custom</option></select>
               </div>
               <div class="mini-toolbar-controls" id="miniTrackControls" hidden>
                 <label for="miniTrackX">X</label><input id="miniTrackX" type="number" min="0" max="1" step="0.01" aria-label="Track point horizontal position">

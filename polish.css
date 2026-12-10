@@ -257,3 +257,9 @@ input[type=text]:focus,input[type=number]:focus,textarea:focus,select:focus{bord
   .rail-tab{min-height:38px;gap:1px}
 }
 @media (prefers-reduced-motion:reduce){.tool-drawer{transition:none!important}}
+
+#overlay{touch-action:none}
+@media (max-width:760px){
+  .tool-drawer{height:min(46dvh,460px)}
+  .inline .button{flex:0 0 auto;white-space:nowrap}
+}

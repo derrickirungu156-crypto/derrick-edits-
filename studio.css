@@ -1308,4 +1308,7 @@
 :root:root .tool-rail{padding-top:2px}
 :root:root .rail-tab{min-height:38px;gap:1px}
 }@media (prefers-reduced-motion:reduce){:root:root .tool-drawer{transition:none!important}
+}:root:root #overlay{touch-action:none}
+@media (max-width:760px){:root:root .tool-drawer{height:min(46dvh,460px)}
+:root:root .inline .button{flex:0 0 auto;white-space:nowrap}
 }

@@ -3,7 +3,7 @@
       const $ = (selector) => document.querySelector(selector);
       const video = $("#video"), overlay = $("#overlay"), ctx = overlay.getContext("2d");
       const layout = $(".layout");
-      const state = {url:null,file:null,downloadUrl:null,loaded:false,clips:[],activeClipId:null,mediaClipId:null,sourceLoadToken:0,switchingClip:false,audioContext:null,audioSource:null,audioSourceGain:null,audioDestination:null,musicUrl:null,musicFile:null,musicAudio:null,musicSource:null,musicGain:null,segments:[],markers:[],notes:[],tracks:[],measurements:[],texts:[],tool:"select",measureStart:null,selectedAnnotation:null,shorts:[],clipPreview:null,exportPreview:null,cropOffsetX:0,cropPointer:null,suppressOverlayClick:false,busy:false,exporting:false,cancelRequested:false,ffmpeg:null,frameRate:30,timelineZoom:1,snapEnabled:true,rippleEnabled:true,sourceVolume:1,sourceMuted:false,musicVolume:.5,musicEnd:null,musicFadeIn:0,musicFadeOut:0,musicStopTimer:null,musicSelected:false,undoStack:[],redoStack:[]};
+      const state = {url:null,file:null,downloadUrl:null,loaded:false,clips:[],activeClipId:null,mediaClipId:null,sourceLoadToken:0,switchingClip:false,audioContext:null,audioSource:null,audioSourceGain:null,audioDestination:null,musicUrl:null,musicFile:null,musicAudio:null,musicSource:null,musicGain:null,segments:[],markers:[],notes:[],tracks:[],measurements:[],texts:[],tool:"select",measureStart:null,selectedAnnotation:null,textHits:[],textDrag:null,shorts:[],clipPreview:null,exportPreview:null,cropOffsetX:0,cropPointer:null,suppressOverlayClick:false,busy:false,exporting:false,cancelRequested:false,ffmpeg:null,frameRate:30,timelineZoom:1,snapEnabled:true,rippleEnabled:true,sourceVolume:1,sourceMuted:false,musicVolume:.5,musicEnd:null,musicFadeIn:0,musicFadeOut:0,musicStopTimer:null,musicSelected:false,undoStack:[],redoStack:[]};
       const formatTime = (seconds, millis) => {
         if (!Number.isFinite(seconds)) return millis ? "00:00:00.000" : "00:00";
         const totalMs = Math.max(0,Math.round(seconds*1000)), hours=Math.floor(totalMs/3600000), minutes=Math.floor((totalMs%3600000)/60000), secs=Math.floor((totalMs%60000)/1000), ms=totalMs%1000;
@@ -108,7 +108,7 @@
       }
       function restoreEditSnapshot(snapshot){Object.assign(state,{segments:snapshot.segments.map((item)=>({...item})),markers:snapshot.markers.map((item)=>({...item})),notes:snapshot.notes.map((item)=>({...item})),tracks:snapshot.tracks.map((item)=>({...item})),measurements:snapshot.measurements.map((item)=>({...item})),texts:snapshot.texts.map((item)=>({...item}))});restoreClipStructure(snapshot);$("#inPoint").value=snapshot.inPoint;$("#outPoint").value=snapshot.outPoint;adjustTimelineRange();renderClipList();renderTimeline();renderNotes();renderTracks();renderTexts();drawOverlay();updateHistoryButtons();}
       function getSelectedAnnotation(){if(!state.selectedAnnotation)return null;return state.selectedAnnotation.type==="text"?state.texts.find((item)=>item.id===state.selectedAnnotation.id):state.tracks.find((item)=>item.id===state.selectedAnnotation.id);}
-      function positionCanvasToolbar(type,item){const placement=type==="text"?(item.position&&item.position!=="auto"?item.position:item.kind==="caption"?"bottom":"top"):null;$("#canvasMiniToolbar").classList.toggle("toolbar-bottom",type==="text"?placement==="top":item.y<.3);}
+      function positionCanvasToolbar(type,item){const placement=type==="text"?(typeof item.y==="number"?(item.y<.3?"top":"other"):item.position&&item.position!=="auto"?item.position:item.kind==="caption"?"bottom":"top"):null;$("#canvasMiniToolbar").classList.toggle("toolbar-bottom",type==="text"?placement==="top":item.y<.3);}
       function selectCanvasItem(type,id){
         const item=type==="text"?state.texts.find((entry)=>entry.id===id):state.tracks.find((entry)=>entry.id===id);
         if(!item){state.selectedAnnotation=null;$("#canvasMiniToolbar").hidden=true;$("#canvasMiniToolbar").classList.remove("toolbar-bottom");renderTimeline();drawOverlay();return;}
@@ -116,7 +116,7 @@
         const isText=type==="text";$("#miniToolbarLabel").textContent=isText?`Text · ${item.text.slice(0,24)}`:`Track point · ${formatTime(item.time,true)}`;
         positionCanvasToolbar(type,item);
         $("#miniTextControls").hidden=!isText;$("#miniTrackControls").hidden=isText;
-        if(isText){$("#miniTextSize").value=item.size;$("#miniTextPosition").value=item.position;}
+        if(isText){$("#miniTextSize").value=item.size;$("#miniTextPosition").value=typeof item.x==="number"?"custom":item.position;}
         else{$("#miniTrackX").value=String(Number(item.x.toFixed(2)));$("#miniTrackY").value=String(Number(item.y.toFixed(2)));}
         renderTimeline();drawOverlay();
       }
@@ -218,9 +218,10 @@
       function drawOverlay(){
         const rect=overlay.getBoundingClientRect(),videoRect=video.getBoundingClientRect(),content=getVideoContentRect(),dpr=window.devicePixelRatio||1,w=Math.max(1,Math.round(rect.width*dpr)),h=Math.max(1,Math.round(rect.height*dpr));
         if(overlay.width!==w||overlay.height!==h){overlay.width=w;overlay.height=h;}ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,rect.width,rect.height);
-        if(!videoRect.width||!content.width)return;
+        state.textHits=[];if(!videoRect.width||!content.width)return;
         drawOverlayItems(ctx,{left:content.left-rect.left,top:content.top-rect.top,width:content.width,height:content.height},1,{left:0,top:0,width:rect.width,height:rect.height},"fit",true);
         drawFramingGuides(ctx,rect);
+        if(state.textDrag&&state.textDrag.moved&&state.textDrag.snapX!==null){ctx.save();ctx.setLineDash([6,5]);ctx.strokeStyle="rgba(232,169,58,.9)";ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(state.textDrag.snapX,0);ctx.lineTo(state.textDrag.snapX,rect.height);ctx.stroke();ctx.restore();}
       }
       function drawOverlayItems(target,content,scale,frame,fitMode,showSelection=false,clipId=state.activeClipId,currentTime=video.currentTime,sourceWidth=video.videoWidth,sourceHeight=video.videoHeight){
         const {left,top,width,height}=content;
@@ -236,11 +237,14 @@
           const lineHeight=fontSize*1.24,boxWidth=Math.max(0,Math.min(frame.width-16*scale,Math.max(...lines.map((text)=>target.measureText(text).width))+fontSize)),boxHeight=lines.length*lineHeight+fontSize*.55;
           const textTop=fitMode==="fill"?frame.top:top,textBottom=fitMode==="fill"?frame.top+frame.height:top+height,referenceHeight=fitMode==="fill"?frame.height:height;
           const placement=item.position&&item.position!=="auto"?item.position:item.kind==="caption"?"bottom":"top",margin=referenceHeight*.055;
-          const boxX=centerX-boxWidth/2,boxY=placement==="top"?textTop+margin:placement==="center"?textTop+(textBottom-textTop-boxHeight)/2:textBottom-boxHeight-margin;
+          let boxX=centerX-boxWidth/2,boxY=placement==="top"?textTop+margin:placement==="center"?textTop+(textBottom-textTop-boxHeight)/2:textBottom-boxHeight-margin;
+          if(typeof item.x==="number"&&typeof item.y==="number"){const area=fitMode==="fill"?frame:{left,top,width,height};boxX=Math.max(frame.left,Math.min(frame.left+frame.width-boxWidth,area.left+item.x*area.width-boxWidth/2));boxY=Math.max(frame.top,Math.min(frame.top+frame.height-boxHeight,area.top+item.y*area.height-boxHeight/2));}
+          const textCenterX=boxX+boxWidth/2;
+          if(showSelection)state.textHits.push({id:item.id,x:boxX,y:boxY,w:boxWidth,h:boxHeight});
           target.fillStyle="rgba(0,0,0,.72)";target.fillRect(boxX,boxY,boxWidth,boxHeight);
           if(showSelection&&state.selectedAnnotation&&state.selectedAnnotation.type==="text"&&state.selectedAnnotation.id===item.id){target.strokeStyle="#e8a93a";target.lineWidth=2*scale;target.strokeRect(boxX,boxY,boxWidth,boxHeight);}
           target.fillStyle="#fff";
-          lines.forEach((text,index)=>target.fillText(text,centerX,boxY+fontSize*.3+lineHeight*(index+.5),maxWidth));
+          lines.forEach((text,index)=>target.fillText(text,textCenterX,boxY+fontSize*.3+lineHeight*(index+.5),maxWidth));
         });
       }
       function getVideoContentRect(){
@@ -536,19 +540,44 @@
       });
       $("#addMarker").addEventListener("click",()=>{const label=prompt("Name this marker (optional):","");if(label===null)return;saveEditHistory();state.markers.push({clipId:state.activeClipId,time:video.currentTime,label:label.trim()});state.markers.sort((a,b)=>sourceToSequenceTime(a.time,a.clipId)-sourceToSequenceTime(b.time,b.clipId));renderTimeline();});
       $("#saveNote").addEventListener("click",()=>{const field=$("#noteInput"),text=field.value.trim();if(!text){field.focus();return;}saveEditHistory();state.notes.push({clipId:state.activeClipId,time:video.currentTime,text});state.notes.sort((a,b)=>sourceToSequenceTime(a.time,a.clipId)-sourceToSequenceTime(b.time,b.clipId));field.value="";renderNotes();});$("#noteInput").addEventListener("keydown",(e)=>{if(e.key==="Enter")$("#saveNote").click();});
-      document.querySelectorAll("[data-tool]").forEach((button)=>button.addEventListener("click",()=>{state.tool=button.dataset.tool;state.measureStart=null;document.querySelectorAll("[data-tool]").forEach((item)=>item.classList.toggle("active",item===button));overlay.style.cursor=state.tool==="select"?"default":"crosshair";$("#toolHelp").textContent=state.tool==="measure"?"Click two points in the image to measure their distance in source pixels (not real-world units).":state.tool==="track"?"Click a subject to add a manually placed point at this frame. Add more points as you step through frames.":"Choose a tool, then click on the video. Measurements and track points are manual annotations; no automatic detection runs."; }));
+      document.querySelectorAll("[data-tool]").forEach((button)=>button.addEventListener("click",()=>{state.tool=button.dataset.tool;state.measureStart=null;document.querySelectorAll("[data-tool]").forEach((item)=>item.classList.toggle("active",item===button));overlay.style.cursor=state.tool==="select"?"default":"crosshair";$("#toolHelp").textContent=state.tool==="measure"?"Click two points in the image to measure their distance in source pixels (not real-world units).":state.tool==="track"?"Click a subject to add a manually placed point at this frame. Add more points as you step through frames.":"Choose a tool, then click or tap the video. With Select, drag a caption to move it. Measurements and track points are manual annotations; no automatic detection runs."; }));
       overlay.addEventListener("pointerdown",(event)=>{
         if(event.button!==0||state.busy||!state.loaded||state.tool!=="select")return;
+        const box=overlay.getBoundingClientRect(),px=event.clientX-box.left,py=event.clientY-box.top,slop=event.pointerType==="touch"?10:4;
+        const hit=[...state.textHits].reverse().find((h)=>px>=h.x-slop&&px<=h.x+h.w+slop&&py>=h.y-slop&&py<=h.y+h.h+slop);
+        if(hit){
+          state.textDrag={pointerId:event.pointerId,id:hit.id,startX:px,startY:py,box:{x:hit.x,y:hit.y,w:hit.w,h:hit.h},moved:false,snapX:null};
+          overlay.setPointerCapture(event.pointerId);event.preventDefault();return;
+        }
         const guide=getFramingGuideGeometry(),travel=getHorizontalCropTravel();
         if(!guide||travel<=1||event.clientX<guide.left||event.clientX>guide.left+guide.width||event.clientY<guide.top||event.clientY>guide.top+guide.height)return;
         state.cropPointer={pointerId:event.pointerId,startX:event.clientX,startOffset:state.cropOffsetX,travel,moved:false};
         overlay.setPointerCapture(event.pointerId);$("#stageWrap").classList.add("crop-dragging");event.preventDefault();
       });
       overlay.addEventListener("pointermove",(event)=>{
+        const td=state.textDrag;
+        if(td&&td.pointerId===event.pointerId){
+          const box=overlay.getBoundingClientRect(),px=event.clientX-box.left,py=event.clientY-box.top;
+          if(!td.moved){if(Math.hypot(px-td.startX,py-td.startY)<5)return;td.moved=true;saveEditHistory();selectCanvasItem("text",td.id);overlay.style.cursor="grabbing";}
+          const item=state.texts.find((entry)=>entry.id===td.id),content=getVideoContentRect();if(!item||!content.width)return;
+          const area={left:content.left-box.left,top:content.top-box.top,width:content.width,height:content.height};
+          let cx=td.box.x+td.box.w/2+(px-td.startX),cy=td.box.y+td.box.h/2+(py-td.startY);
+          cx=Math.max(td.box.w/2,Math.min(box.width-td.box.w/2,cx));cy=Math.max(td.box.h/2,Math.min(box.height-td.box.h/2,cy));
+          const mid=area.left+area.width/2;td.snapX=Math.abs(cx-mid)<8?mid:null;if(td.snapX!==null)cx=mid;
+          item.x=Math.round(((cx-area.left)/area.width)*1000)/1000;item.y=Math.round(((cy-area.top)/area.height)*1000)/1000;
+          item.position="auto";$("#miniTextPosition").value="custom";drawOverlay();return;
+        }
         const drag=state.cropPointer;if(!drag||drag.pointerId!==event.pointerId)return;
         const delta=event.clientX-drag.startX;if(Math.abs(delta)>2)drag.moved=true;
         if(drag.moved){state.cropOffsetX=Math.max(-1,Math.min(1,drag.startOffset+delta/drag.travel));updatePreviewPanTransform();drawOverlay();}
       });
+      const finishTextDrag=(event)=>{
+        const td=state.textDrag;if(!td||td.pointerId!==event.pointerId)return;
+        state.suppressOverlayClick=td.moved;state.textDrag=null;overlay.style.cursor="";
+        if(overlay.hasPointerCapture(event.pointerId))overlay.releasePointerCapture(event.pointerId);
+        if(td.moved){const item=state.texts.find((entry)=>entry.id===td.id);if(item)positionCanvasToolbar("text",item);renderTimeline();renderTexts();drawOverlay();}
+      };
+      overlay.addEventListener("pointerup",finishTextDrag);overlay.addEventListener("pointercancel",finishTextDrag);
       const finishCropDrag=(event)=>{
         const drag=state.cropPointer;if(!drag||drag.pointerId!==event.pointerId)return;
         state.suppressOverlayClick=drag.moved;state.cropPointer=null;$("#stageWrap").classList.remove("crop-dragging");
@@ -568,7 +597,7 @@
         saveEditHistory();state.texts.push({id,clipId:state.activeClipId,text,kind:$("#overlayKind").value,size:$("#overlaySize").value,position:$("#overlayPosition").value,start,end});state.texts.sort((a,b)=>sourceToSequenceTime(a.start,a.clipId)-sourceToSequenceTime(b.start,b.clipId));$("#overlayText").value="";$("#addOverlayText").disabled=true;renderTexts();selectCanvasItem("text",id);
       });
       $("#miniTextSize").addEventListener("change",(event)=>{const item=getSelectedAnnotation();if(!item||state.selectedAnnotation.type!=="text"||item.size===event.target.value)return;saveEditHistory();item.size=event.target.value;renderTimeline();drawOverlay();});
-      $("#miniTextPosition").addEventListener("change",(event)=>{const item=getSelectedAnnotation();if(!item||state.selectedAnnotation.type!=="text"||item.position===event.target.value)return;saveEditHistory();item.position=event.target.value;positionCanvasToolbar("text",item);renderTimeline();drawOverlay();});
+      $("#miniTextPosition").addEventListener("change",(event)=>{const item=getSelectedAnnotation();if(!item||state.selectedAnnotation.type!=="text"||event.target.value==="custom"||(item.position===event.target.value&&typeof item.x!=="number"))return;saveEditHistory();item.position=event.target.value;delete item.x;delete item.y;positionCanvasToolbar("text",item);renderTimeline();drawOverlay();});
       ["miniTrackX","miniTrackY"].forEach((id)=>$(`#${id}`).addEventListener("change",(event)=>{const item=getSelectedAnnotation();if(!item||state.selectedAnnotation.type!=="track")return;const value=Number(event.target.value);if(!Number.isFinite(value)||value<0||value>1){event.target.value=String(item[id==="miniTrackX"?"x":"y"]);return;}const key=id==="miniTrackX"?"x":"y";if(item[key]===value)return;saveEditHistory();item[key]=value;if(key==="y")positionCanvasToolbar("track",item);drawOverlay();}));
       $("#deleteCanvasItem").addEventListener("click",()=>{const selection=state.selectedAnnotation;if(!selection)return;saveEditHistory();if(selection.type==="text")state.texts=state.texts.filter((item)=>item.id!==selection.id);else state.tracks=state.tracks.filter((item)=>item.id!==selection.id);state.selectedAnnotation=null;$("#canvasMiniToolbar").hidden=true;renderTexts();renderTracks();renderTimeline();drawOverlay();});
       $("#closeCanvasToolbar").addEventListener("click",()=>selectCanvasItem(null,null));
