@@ -1,0 +1,18 @@
+Derrick's Edits is MIT-licensed (see LICENSE). It ships or can optionally load the
+third-party components below, each under its own licence.
+
+mp4-muxer 5.2.2 (vendor/mp4-muxer.js): MIT License
+  Source and license: https://github.com/Vanilagy/mp4-muxer
+  Shipped with the hosted site. Used for on-device MP4 export.
+
+@ffmpeg/ffmpeg 0.12.15: MIT License
+  Source and license: https://github.com/ffmpegwasm/ffmpeg.wasm
+  Optional offline MP4 fallback. Not included in the hosted site; copied locally by
+  `npm run` encoder-asset scripts only (vendor/ffmpeg is git-ignored).
+
+@ffmpeg/core 0.12.10: GPL-2.0-or-later
+  Corresponding source: https://github.com/ffmpegwasm/ffmpeg.wasm/tree/v0.12.10/packages/core
+  License text: https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt
+  Optional offline MP4 fallback only. If you distribute a build that bundles this
+  core, keep these notices and make the corresponding source available. The GPL
+  applies to that component, not to this project's own code.

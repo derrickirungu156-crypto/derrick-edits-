@@ -46,3 +46,7 @@ Open [http://127.0.0.1:4173/](http://127.0.0.1:4173/). Serving over localhost en
 Encoder dependencies are pinned in `package.json`; generated runtime files are served locally and do not send video to a server. The FFmpeg WASM core is GPL-2.0-or-later; its license and source reference are recorded in `THIRD_PARTY_NOTICES.txt`. Preserve the notices and ensure source availability when distributing the fallback runtime. Manual video work stays in the browser. AI requests go directly from the browser to the selected provider only when you explicitly run and confirm analysis. The API key is stored in this browser's local storage only if you choose to save it.
 
 For production, run the two setup commands above and deploy the resulting static files to an HTTPS host. Bump `CACHE_NAME` in `service-worker.js` when publishing changes so installed clients receive a fresh app shell.
+
+## Licence
+
+Derrick's Edits is released under the MIT License (see `LICENSE`). Third-party components and their licences are listed in `THIRD_PARTY_NOTICES.txt`.
