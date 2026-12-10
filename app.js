@@ -219,7 +219,8 @@
         const rect=overlay.getBoundingClientRect(),videoRect=video.getBoundingClientRect(),content=getVideoContentRect(),dpr=window.devicePixelRatio||1,w=Math.max(1,Math.round(rect.width*dpr)),h=Math.max(1,Math.round(rect.height*dpr));
         if(overlay.width!==w||overlay.height!==h){overlay.width=w;overlay.height=h;}ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,rect.width,rect.height);
         state.textHits=[];if(!videoRect.width||!content.width)return;
-        drawOverlayItems(ctx,{left:content.left-rect.left,top:content.top-rect.top,width:content.width,height:content.height},1,{left:0,top:0,width:rect.width,height:rect.height},"fit",true);
+        const cropFrame=getTextCropFrame(rect);
+        drawOverlayItems(ctx,{left:content.left-rect.left,top:content.top-rect.top,width:content.width,height:content.height},1,cropFrame||{left:0,top:0,width:rect.width,height:rect.height},cropFrame?"fill":"fit",true);
         drawFramingGuides(ctx,rect);
         if(state.textDrag&&state.textDrag.moved&&state.textDrag.snapX!==null){ctx.save();ctx.setLineDash([6,5]);ctx.strokeStyle="rgba(232,169,58,.9)";ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(state.textDrag.snapX,0);ctx.lineTo(state.textDrag.snapX,rect.height);ctx.stroke();ctx.restore();}
       }
@@ -246,6 +247,11 @@
           target.fillStyle="#fff";
           lines.forEach((text,index)=>target.fillText(text,textCenterX,boxY+fontSize*.3+lineHeight*(index+.5),maxWidth));
         });
+      }
+      function getTextCropFrame(canvasRect){
+        if(!state.loaded||$("#exportAspect").value==="source"||$("#exportFit").value!=="fill")return null;
+        const guide=getFramingGuideGeometry();if(!guide||guide.width<=0)return null;
+        return{left:guide.left-canvasRect.left,top:guide.top-canvasRect.top,width:guide.width,height:guide.height};
       }
       function getVideoContentRect(){
         const rect=video.getBoundingClientRect();if(!video.videoWidth||!video.videoHeight)return{left:rect.left,top:rect.top,width:0,height:0};
@@ -560,9 +566,9 @@
           const box=overlay.getBoundingClientRect(),px=event.clientX-box.left,py=event.clientY-box.top;
           if(!td.moved){if(Math.hypot(px-td.startX,py-td.startY)<5)return;td.moved=true;saveEditHistory();selectCanvasItem("text",td.id);overlay.style.cursor="grabbing";}
           const item=state.texts.find((entry)=>entry.id===td.id),content=getVideoContentRect();if(!item||!content.width)return;
-          const area={left:content.left-box.left,top:content.top-box.top,width:content.width,height:content.height};
+          const area=getTextCropFrame(box)||{left:content.left-box.left,top:content.top-box.top,width:content.width,height:content.height};
           let cx=td.box.x+td.box.w/2+(px-td.startX),cy=td.box.y+td.box.h/2+(py-td.startY);
-          cx=Math.max(td.box.w/2,Math.min(box.width-td.box.w/2,cx));cy=Math.max(td.box.h/2,Math.min(box.height-td.box.h/2,cy));
+          cx=Math.max(area.left+td.box.w/2,Math.min(area.left+area.width-td.box.w/2,cx));cy=Math.max(area.top+td.box.h/2,Math.min(area.top+area.height-td.box.h/2,cy));
           const mid=area.left+area.width/2;td.snapX=Math.abs(cx-mid)<8?mid:null;if(td.snapX!==null)cx=mid;
           item.x=Math.round(((cx-area.left)/area.width)*1000)/1000;item.y=Math.round(((cy-area.top)/area.height)*1000)/1000;
           item.position="auto";$("#miniTextPosition").value="custom";drawOverlay();return;
