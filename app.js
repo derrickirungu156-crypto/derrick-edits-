@@ -72,17 +72,15 @@
         return getClipRanges(start,end).reduce((total,range)=>total+range.end-range.start,0);
       }
       function updateShortFormatStatus(){
-        const hasVideo=Boolean(state.loaded&&state.clips.length&&video.videoWidth&&video.videoHeight),shortForm=$("#exportAspect").value==="9:16",duration=getSelectedRenderDuration(),tooLong=hasVideo&&shortForm&&duration>60.001;
+        const hasVideo=Boolean(state.loaded&&state.clips.length&&video.videoWidth&&video.videoHeight),shortForm=$("#exportAspect").value==="9:16",duration=getSelectedRenderDuration(),tooLong=false;
         $("#longFormMode").classList.toggle("active",$("#exportAspect").value==="16:9");
         $("#shortFormMode").classList.toggle("active",shortForm);
         $("#longFormMode").setAttribute("aria-pressed",String($("#exportAspect").value==="16:9"));
         $("#shortFormMode").setAttribute("aria-pressed",String(shortForm));
         const notice=$("#formatNotice");
         notice.classList.toggle("warning",tooLong);
-        notice.textContent=tooLong
-          ?`Short-form videos are limited to 60 seconds. Selected edit: ${formatTimelineSeconds(duration)}. Shorten the range or switch to Long-form.`
-          :shortForm
-            ?`Short-form vertical video selected${hasVideo?` · selected edit ${formatTimelineSeconds(duration)} · max 60s`:" · max 60s"}.`
+        notice.textContent=shortForm
+            ?`Short-form vertical video selected${hasVideo?` · selected edit ${formatTimelineSeconds(duration)}`:""}.`
             :$("#exportAspect").value==="16:9"
               ?`Long-form widescreen selected${hasVideo?` · selected edit ${formatTimelineSeconds(duration)}`:""}.`
               :"Choose a format or keep a custom export frame.";
@@ -989,7 +987,6 @@
         if(state.busy)return;stopClipPreview();stopExportPreview(true);const ranges=getClipRanges(start,end);
         if(!ranges.length)throw new Error("The selected source range contains no remaining video pieces.");
         const renderedDuration=ranges.reduce((total,range)=>total+range.end-range.start,0);
-        if($("#exportAspect").value==="9:16"&&renderedDuration>60.001)throw new Error(`Short-form videos are limited to 60 seconds. This edit is ${formatTimelineSeconds(renderedDuration)} long.`);
         const output=document.createElement("canvas"),outputContext=output.getContext("2d"),originalPlaybackRate=video.playbackRate,restoreClipId=state.activeClipId,restoreTime=video.currentTime,format=$("#exportFormat").value;
         if(!outputContext)throw new Error("The browser could not create an export canvas.");
         clearRenderedClipDownload();if(state.musicAudio)state.musicAudio.pause();$("#renderStatus").textContent="";state.cancelRequested=false;state.busy=true;state.exporting=true;
