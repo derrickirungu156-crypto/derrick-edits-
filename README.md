@@ -19,6 +19,7 @@ The Long-form/Short-form workflow is adapted from [VAR Studio](https://github.co
 ## Features
 
 - **Themes and settings** — the gear in the header opens Settings: Bright, Dark, Midnight or Match device, five accent colours, and a list of API keys saved on this device (each can be removed). `studio.css` is the single stylesheet the page loads. It is generated from `styles.css` and `polish.css` by `npm run build:themes`; rerun it after editing either source file.
+- **Phone layout** — on phones the editor is a single screen: preview on top, a compact timeline under it, and the tool tabs in a bar at the bottom. Tapping a tab slides its panel up over the timeline (Done, Escape or tapping the tab again closes it), so the preview stays visible while you edit. In landscape the timeline moves beside the preview.
 - **Left tool rail** — Media, Review, Text, Audio, Color, AI Shorts, Clips and Export. On phones the rail becomes a swipeable row along the top.
 - **Audio** — original-video volume from 0 to 200% with a mute toggle; import MP3, WAV, M4A or AAC as a background track with its own volume and fade in/out; the music appears on an Audio timeline row that you can drag, trim at either edge, or delete. Playback and exports mix both tracks.
 - **Framing** — 9:16 exports are exact 1080×1920 (or the chosen resolution) with square pixels. *Fit* shows the full frame on black, *Fit · blurred background* fills the bars with a blurred copy, *Fill* centre-crops without distorting. The Review preview uses the same crop as the export.

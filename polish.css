@@ -161,3 +161,99 @@ input[type=text]:focus,input[type=number]:focus,textarea:focus,select:focus{bord
 .auto-caption{display:grid;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 .auto-caption .button{justify-self:start}
 .auto-caption .button[hidden]{display:none}
+
+/* ---- Phone app shell: preview + timeline always visible, tool bar at the bottom, tool panels as a sheet ---- */
+.sheet-close{display:none}
+.settings-session{display:none}
+@media (max-width:760px),(max-height:500px) and (pointer:coarse){
+  body{--bar-h:58px;--tl-h:188px}
+  .privacy,.header-divider{display:none}
+  html,body{height:100vh;height:100dvh;overflow:hidden}
+  body{display:flex;flex-direction:column}
+  .topbar{position:static;height:48px;min-height:48px;flex:0 0 48px;display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:6px;padding:0 8px}
+  .header-project{min-width:0}
+  .brand-title{display:none}
+  .header-project-meta{min-width:0}
+  .header-project-meta>strong{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+  .header-center{display:flex;gap:0}
+  .header-center .resolution-pill{display:none}
+  .history-controls{display:flex;gap:4px}
+  .top-actions #clearSession{display:none}
+  .settings-session{display:block}
+  .layout{height:auto;flex:1 1 auto;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) var(--tl-h);grid-template-areas:"workspace" "timeline";gap:6px;padding:6px 6px calc(var(--bar-h) + env(safe-area-inset-bottom) + 6px);overflow:hidden}
+  .workspace{display:block;min-height:0;min-width:0;grid-area:workspace}
+  .main-column{height:100%;min-height:0;min-width:0}
+  .stage-panel{height:100%;min-height:0;padding:6px;gap:6px}
+  .stage-header{margin:0;gap:6px}
+  .stage-header-tools{gap:6px}
+  .stage-wrap{min-height:0;min-width:0;flex:1 1 0}
+  .stage-wrap video{max-height:none;height:100%}
+  .empty-state{padding:0 18px}
+  .empty-state span{display:none}
+  .transport{flex-wrap:nowrap;gap:6px;align-items:center;justify-content:space-between}
+  .transport .control-row{gap:5px}
+  .transport #frameRate{display:none}
+  .transport .control-row{min-width:0;flex:0 0 auto}
+  .transport .control-row .button.icon-button{flex:0 0 auto;min-width:44px;width:44px;padding:0;white-space:nowrap}
+  .transport #playbackRate{flex:0 0 auto;min-width:72px;width:72px}
+  .transport #timeReadout{min-width:0;width:auto;font-size:17px;letter-spacing:0}
+  .stage-panel .clip-title{display:none}
+  .stage-panel{position:relative}
+  .stage-header{position:absolute;top:12px;right:12px;z-index:6;margin:0}
+  .stage-header-tools .button{min-height:32px;background:rgba(18,19,22,.62);color:#fff;border-color:rgba(255,255,255,.2)}
+  .stage-header-tools .eyebrow{display:none}
+  .stage-wrap{width:100%;max-width:100%;margin:0;box-sizing:border-box}
+  .framing-toolbar{margin:0;gap:6px;flex-wrap:nowrap;overflow-x:auto}
+  .framing-label,.framing-help,.stage-panel>.help{display:none}
+  /* bottom tool bar */
+  .tool-rail{position:fixed;left:0;right:0;bottom:0;z-index:40;height:calc(var(--bar-h) + env(safe-area-inset-bottom));padding:4px 4px env(safe-area-inset-bottom);display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:2px;overflow:visible;border-radius:0;border-width:1px 0 0}
+  .rail-tab{min-width:0;min-height:48px;display:grid;grid-template-columns:none;grid-template-rows:auto auto;justify-items:center;align-content:center;gap:3px;padding:2px 0}
+  .rail-tab>span{font-size:18px;line-height:1}
+  .rail-tab>small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:9.5px}
+  .rail-badge{right:50%;margin-right:-22px;top:2px}
+  /* tool panels as a sheet */
+  .tool-drawer{position:fixed;top:auto;left:0;right:0;bottom:calc(var(--bar-h) + env(safe-area-inset-bottom));z-index:35;height:min(60dvh,540px);max-height:none;min-height:0;overflow:hidden;border-radius:16px 16px 0 0;box-shadow:0 -12px 32px rgba(0,0,0,.28);visibility:hidden;transform:translateY(calc(100% + var(--bar-h)));transition:transform .22s ease,visibility 0s linear .22s}
+  .layout.sheet-open .tool-drawer{visibility:visible;transform:none;transition:transform .22s ease}
+  .tool-drawer .drawer-panel{height:100%;max-height:100%;overflow-y:auto;overscroll-behavior:contain;padding:46px 12px 18px;-webkit-overflow-scrolling:touch}
+  .sheet-close{display:block;position:absolute;top:8px;right:10px;z-index:3;min-height:32px;padding:0 14px;border:1px solid var(--line);border-radius:99px;background:var(--panel);color:var(--text);font:inherit;font-size:12px;font-weight:650}
+  .tool-drawer::before{content:"";position:absolute;top:6px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:4px;background:var(--line);z-index:2}
+  .drawer-heading{position:absolute;top:8px;left:14px;margin:0;z-index:2}
+  .drawer-heading .eyebrow,.drawer-heading .ai-conn{display:none}
+  .drawer-heading h2{font-size:15px}
+  .export-panel .drawer-heading,.drawer-panel .drawer-heading{position:absolute}
+  /* timeline */
+  .timeline-panel{min-height:0;height:var(--tl-h);padding:6px;display:flex;flex-direction:column;gap:4px;overflow:hidden}
+  .timeline-toolbar{flex:0 0 auto;gap:6px;flex-wrap:nowrap}
+  .timeline-toolbar-left{display:none}
+  .timeline-tools{flex-wrap:nowrap;overflow-x:auto;gap:5px;padding-bottom:2px;scrollbar-width:none}
+  .timeline-tools::-webkit-scrollbar{display:none}
+  .timeline-tools .button,.timeline-tools .zoom-control{flex:0 0 auto;white-space:nowrap}
+  .timeline-tools .zoom-control{min-width:120px}
+  .range-row{flex:0 0 auto}
+  .timeline-viewport{flex:1 1 0;min-height:0;overflow:auto}
+  .timeline-footer{display:none}
+}
+@media (max-width:760px) and (max-height:620px),(max-height:500px) and (pointer:coarse){
+  body{--tl-h:136px}
+  .framing-toolbar{display:none}
+  .stage-panel{position:relative}
+  .stage-header{position:absolute;top:10px;right:10px;z-index:6;margin:0}
+  .stage-header-tools .button{min-height:32px;background:rgba(18,19,22,.62);color:#fff;border-color:rgba(255,255,255,.2)}
+  .stage-header-tools .eyebrow{display:none}
+}
+@media (max-width:380px){
+  .rt-opt{display:none}
+  .transport #timeReadout{font-size:13px}
+  .transport .control-row .button.icon-button{min-width:38px;width:38px}
+  .transport #playbackRate{min-width:62px;width:62px}
+}
+@media (min-width:761px) and (max-height:500px) and (pointer:coarse){
+  body{--bar-h:46px}
+  .topbar{height:42px;min-height:42px;flex-basis:42px}
+  .layout{grid-template-columns:minmax(0,1fr) minmax(300px,40vw);grid-template-rows:minmax(0,1fr);grid-template-areas:"workspace timeline"}
+  .timeline-panel{height:100%}
+  .tool-drawer{height:min(74dvh,540px)}
+  .tool-rail{padding-top:2px}
+  .rail-tab{min-height:38px;gap:1px}
+}
+@media (prefers-reduced-motion:reduce){.tool-drawer{transition:none!important}}

@@ -60,6 +60,11 @@
       <ul class="key-list" id="keyList"></ul>
       <button class="button" id="openAiConnection" type="button">Add or change a key</button>
     </section>
+    <section class="settings-sec settings-session" aria-labelledby="setSession">
+      <h3 id="setSession">Session</h3>
+      <p class="help">Remove the loaded videos and edits from this browser tab. Saved clips are kept.</p>
+      <button class="button" id="settingsClear" type="button">Clear session</button>
+    </section>
   </div>
   <main class="layout" id="layout">
     <div class="workspace">
@@ -69,11 +74,12 @@
         <button class="rail-tab" id="tab-text" type="button" role="tab" aria-selected="false" aria-controls="panel-text" data-tab="text"><span aria-hidden="true">T</span><small>Text</small></button>
         <button class="rail-tab" id="tab-audio" type="button" role="tab" aria-selected="false" aria-controls="panel-audio" data-tab="audio"><span aria-hidden="true">♫</span><small>Audio</small></button>
         <button class="rail-tab" id="tab-color" type="button" role="tab" aria-selected="false" aria-controls="panel-color" data-tab="color"><span aria-hidden="true">◐</span><small>Color</small></button>
-        <button class="rail-tab" id="tab-ai" type="button" role="tab" aria-selected="false" aria-controls="panel-ai" data-tab="ai"><span aria-hidden="true">✦</span><small>AI Shorts</small></button>
+        <button class="rail-tab" id="tab-ai" type="button" role="tab" aria-selected="false" aria-controls="panel-ai" data-tab="ai"><span aria-hidden="true">✦</span><small>AI<span class="rt-opt"> Shorts</span></small></button>
         <button class="rail-tab" id="tab-clips" type="button" role="tab" aria-selected="false" aria-controls="panel-clips" data-tab="clips"><span aria-hidden="true">✂</span><small>Clips</small><b class="rail-badge" id="clipsBadge" hidden>0</b></button>
         <button class="rail-tab" id="tab-export" type="button" role="tab" aria-selected="false" aria-controls="panel-export" data-tab="export"><span aria-hidden="true">⇪</span><small>Export</small></button>
       </nav>
       <aside class="tool-drawer" aria-label="Active tool controls">
+        <button class="sheet-close" id="sheetClose" type="button" aria-label="Close tool panel">Done</button>
         <section class="drawer-panel active" id="panel-media" role="tabpanel" aria-labelledby="tab-media" data-panel="media">
           <div class="drawer-heading"><h2>Media</h2><span class="eyebrow">On-device</span></div>
           <div class="restore-banner" id="restoreBanner" role="region" aria-label="Restore last session" hidden><p id="restoreText"></p><div class="inline"><button class="button primary" id="restoreSession" type="button">Restore</button><button class="button subtle" id="discardSession" type="button">Discard</button></div></div>

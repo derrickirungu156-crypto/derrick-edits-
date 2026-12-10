@@ -1001,7 +1001,14 @@
       async function exportSelectedRange(){try{const range=getClipRange(),base=state.clips.length>1?"joined-clips":(state.file&&state.file.name||"video").replace(/\.[^.]+$/,""),title=`${base}-${formatTime(range.start,false)}-${formatTime(range.end,false)}`;await renderRange(range.start,range.end,title);}catch(error){const canceled=error.message==="Export canceled.";setStatus($("#renderStatus"),canceled?"Export canceled.":error.message,canceled?"":"error");}}
       $("#renderClip").addEventListener("click",exportSelectedRange);
       $("#topExport").addEventListener("click",()=>{$("#tab-export").click();updateExportSummary();requestAnimationFrame(drawExportPreviewOverlay);});
-      document.querySelectorAll(".rail-tab").forEach((button)=>button.addEventListener("click",()=>{if(button.dataset.tab!=="export"&&(state.exportPreview||$("#exportPreviewVideo").hasAttribute("src")))stopExportPreview(true);
+      const phoneQuery=window.matchMedia("(max-width:760px)"),layoutEl=$("#layout");
+      const setSheet=(open)=>{layoutEl.classList.toggle("sheet-open",open);document.documentElement.classList.toggle("sheet-open",open);};
+      if(phoneQuery.matches)setSheet(true);
+      $("#sheetClose").addEventListener("click",()=>setSheet(false));
+      document.addEventListener("keydown",(event)=>{if(event.key==="Escape"&&layoutEl.classList.contains("sheet-open")&&phoneQuery.matches&&!document.querySelector(".settings-panel:not([hidden])"))setSheet(false);});
+      $("#settingsClear").addEventListener("click",()=>{$("#settingsPanel").hidden=true;$("#settingsBtn").setAttribute("aria-expanded","false");$("#clearSession").click();});
+      new MutationObserver(()=>{if(phoneQuery.matches&&state.loaded&&$("#tab-media").classList.contains("active"))setSheet(false);}).observe($("#projectFilename"),{childList:true,characterData:true,subtree:true});
+      document.querySelectorAll(".rail-tab").forEach((button)=>button.addEventListener("click",(event)=>{const wasOpen=layoutEl.classList.contains("sheet-open"),wasActive=button.classList.contains("active");if(phoneQuery.matches)setSheet(!(event.isTrusted&&wasOpen&&wasActive));if(button.dataset.tab!=="export"&&(state.exportPreview||$("#exportPreviewVideo").hasAttribute("src")))stopExportPreview(true);
         document.querySelectorAll(".rail-tab").forEach((tab)=>{const active=tab===button;tab.classList.toggle("active",active);tab.setAttribute("aria-selected",String(active));});
         document.querySelectorAll(".drawer-panel").forEach((panel)=>{const active=panel.dataset.panel===button.dataset.tab;panel.hidden=!active;panel.classList.toggle("active",active);});
       }));
