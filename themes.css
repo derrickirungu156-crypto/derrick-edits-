@@ -454,17 +454,21 @@
 :root:root .drawer-heading h2{font-size:14px;letter-spacing:.01em}
 :root:root .field label{color:var(--muted);font-weight:600}
 :root:root .status,:root:root .privacy-note,:root:root .list-row{border-color:var(--line)}
-:root:root .workspace{grid-template-columns:56px 340px minmax(0,1fr)}
-:root:root .tool-rail{gap:2px;padding:6px 4px;overflow-y:auto;overflow-x:hidden;scrollbar-width:none}
-:root:root .tool-rail::-webkit-scrollbar{display:none}
+@media (min-width:1101px){:root:root .workspace{grid-template-columns:56px 340px minmax(0,1fr)}
+}:root:root .tool-rail{gap:2px;padding:6px 4px;scrollbar-width:none}
+@media (min-width:761px){:root:root .tool-rail{overflow-y:auto;overflow-x:hidden}
+}@media (max-width:760px){:root:root .tool-rail{overflow-x:auto;overflow-y:hidden;padding:3px}
+:root:root .rail-tab{min-width:64px}
+:root:root .rail-badge{right:8px}
+}:root:root .tool-rail::-webkit-scrollbar{display:none}
 :root:root .rail-tab{flex:none;min-height:46px;gap:3px;padding:5px 2px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);transition:background .12s,color .12s,box-shadow .12s}
 :root:root .rail-tab>span{font-size:16px}
 :root:root .rail-tab>small{font-size:9.5px;font-weight:600;letter-spacing:.01em}
 :root:root .rail-tab:hover{background:var(--raised);color:var(--text)}
 :root:root .rail-tab.active{background:color-mix(in srgb,var(--accent) 14%,var(--panel));border-color:color-mix(in srgb,var(--accent) 55%,transparent);color:var(--accent);box-shadow:0 0 14px -2px color-mix(in srgb,var(--accent) 45%,transparent)}
 :root:root .rail-tab.active>span,:root:root .rail-tab.active>small{color:var(--accent)}
-:root:root #tab-export{margin-top:auto}
-:root:root .timeline-panel{padding:5px 10px 4px;gap:2px;grid-template-rows:auto 10px minmax(0,1fr) auto;border-radius:10px}
+@media (min-width:761px){:root:root #tab-export{margin-top:auto}
+}:root:root .timeline-panel{padding:5px 10px 4px;gap:2px;grid-template-rows:auto 10px minmax(0,1fr) auto;border-radius:10px}
 :root:root .timeline-toolbar{min-height:24px;gap:8px}
 :root:root .timeline-toolbar-left>strong{font-size:11px;font-weight:700}
 :root:root .timeline-tools{gap:5px}
@@ -554,3 +558,19 @@
 :root:root .made-clip{position:relative}
 :root:root .made-check{position:absolute;top:14px;left:14px;z-index:2;display:grid;place-items:center;width:22px;height:22px;border-radius:6px;background:rgba(0,0,0,.55);cursor:pointer}
 :root:root .made-check input{margin:0;width:15px;height:15px;accent-color:var(--accent);cursor:pointer}
+@media (pointer:coarse),(max-width:760px){:root:root .timeline-tools .button,:root:root .made-actions .button,:root:root .ai-progress .button,:root:root .batch-card .button,:root:root .ai-forget{min-height:36px;padding:0 12px;font-size:12px}
+:root:root .topbar .button,:root:root #settingsBtn,:root:root #compareButton,:root:root #fullscreenToggle{min-height:38px;min-width:38px}
+:root:root .aspect-button{min-height:36px;min-width:48px}
+:root:root .made-check{width:30px;height:30px}
+:root:root .made-check input{width:20px;height:20px}
+:root:root .timeline-row .timeline-track{height:30px}
+:root:root .timeline-lane{height:22px}
+:root:root .rail-tab{min-height:44px}
+}@media (max-width:760px),(max-height:800px){:root:root .export-panel .clip-actions{position:static;margin:12px 0 0;padding:0;background:none}
+}@media (max-width:760px){:root:root .timeline-toolbar,:root:root .timeline-tools{flex-wrap:wrap;overflow:visible}
+:root:root .timeline-tools{row-gap:6px}
+:root:root .stage-panel{overflow:hidden}
+}@media (max-width:760px){:root:root .workspace{grid-template-rows:auto minmax(260px,auto) auto}
+:root:root .tool-drawer{height:auto;max-height:none;overflow:visible}
+:root:root .ai-composer{position:static}
+}

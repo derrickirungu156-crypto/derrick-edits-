@@ -20,8 +20,10 @@ input[type=text]:focus,input[type=number]:focus,textarea:focus,select:focus{bord
 .status,.privacy-note,.list-row{border-color:var(--line)}
 
 /* ---- left tool rail: seven tabs fit, Export pinned to the bottom ---- */
-.workspace{grid-template-columns:56px 340px minmax(0,1fr)}
-.tool-rail{gap:2px;padding:6px 4px;overflow-y:auto;overflow-x:hidden;scrollbar-width:none}
+@media (min-width:1101px){.workspace{grid-template-columns:56px 340px minmax(0,1fr)}}
+.tool-rail{gap:2px;padding:6px 4px;scrollbar-width:none}
+@media (min-width:761px){.tool-rail{overflow-y:auto;overflow-x:hidden}}
+@media (max-width:760px){.tool-rail{overflow-x:auto;overflow-y:hidden;padding:3px}.rail-tab{min-width:64px}.rail-badge{right:8px}}
 .tool-rail::-webkit-scrollbar{display:none}
 .rail-tab{flex:none;min-height:46px;gap:3px;padding:5px 2px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--muted);transition:background .12s,color .12s,box-shadow .12s}
 .rail-tab>span{font-size:16px}
@@ -29,7 +31,7 @@ input[type=text]:focus,input[type=number]:focus,textarea:focus,select:focus{bord
 .rail-tab:hover{background:var(--raised);color:var(--text)}
 .rail-tab.active{background:color-mix(in srgb,var(--accent) 14%,var(--panel));border-color:color-mix(in srgb,var(--accent) 55%,transparent);color:var(--accent);box-shadow:0 0 14px -2px color-mix(in srgb,var(--accent) 45%,transparent)}
 .rail-tab.active>span,.rail-tab.active>small{color:var(--accent)}
-#tab-export{margin-top:auto}
+@media (min-width:761px){#tab-export{margin-top:auto}}
 
 /* ---- compact timeline ---- */
 .timeline-panel{padding:5px 10px 4px;gap:2px;grid-template-rows:auto 10px minmax(0,1fr) auto;border-radius:10px}
@@ -131,3 +133,26 @@ input[type=text]:focus,input[type=number]:focus,textarea:focus,select:focus{bord
 .made-clip{position:relative}
 .made-check{position:absolute;top:14px;left:14px;z-index:2;display:grid;place-items:center;width:22px;height:22px;border-radius:6px;background:rgba(0,0,0,.55);cursor:pointer}
 .made-check input{margin:0;width:15px;height:15px;accent-color:var(--accent);cursor:pointer}
+
+/* ---- touch screens: comfortable tap targets, no desktop-only compaction ---- */
+@media (pointer:coarse),(max-width:760px){
+  .timeline-tools .button,.made-actions .button,.ai-progress .button,.batch-card .button,.ai-forget{min-height:36px;padding:0 12px;font-size:12px}
+  .topbar .button,#settingsBtn,#compareButton,#fullscreenToggle{min-height:38px;min-width:38px}
+  .aspect-button{min-height:36px;min-width:48px}
+  .made-check{width:30px;height:30px}.made-check input{width:20px;height:20px}
+  .timeline-row .timeline-track{height:30px}.timeline-lane{height:22px}
+  .rail-tab{min-height:44px}
+}
+
+/* ---- export actions never cover the fields on short or narrow screens ---- */
+@media (max-width:760px),(max-height:800px){.export-panel .clip-actions{position:static;margin:12px 0 0;padding:0;background:none}}
+@media (max-width:760px){
+  .timeline-toolbar,.timeline-tools{flex-wrap:wrap;overflow:visible}
+  .timeline-tools{row-gap:6px}
+  .stage-panel{overflow:hidden}
+}
+@media (max-width:760px){
+  .workspace{grid-template-rows:auto minmax(260px,auto) auto}
+  .tool-drawer{height:auto;max-height:none;overflow:visible}
+  .ai-composer{position:static}
+}
