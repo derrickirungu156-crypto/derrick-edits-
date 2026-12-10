@@ -1222,4 +1222,6 @@
 }@media (max-width:760px){:root:root .workspace{grid-template-rows:auto minmax(260px,auto) auto}
 :root:root .tool-drawer{height:auto;max-height:none;overflow:visible}
 :root:root .ai-composer{position:static}
-}
+}:root:root .auto-caption{display:grid;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+:root:root .auto-caption .button{justify-self:start}
+:root:root .auto-caption .button[hidden]{display:none}

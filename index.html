@@ -105,6 +105,11 @@
           </div>
           <button class="button primary" id="addOverlayText" type="button" disabled style="width:100%;margin-top:10px">＋ Add at playhead</button>
           <p class="help">Text is burned into local exports. Auto places captions at the bottom and titles near the top.</p>
+          <div class="auto-caption" id="autoCaptionBox">
+            <button class="button" id="autoCaption" type="button">✦ Auto-caption with Gemini</button>
+            <button class="button subtle danger" id="cancelAutoCaption" type="button" hidden>Cancel</button>
+            <div class="status" id="autoCaptionStatus" role="status" aria-live="polite">Transcribes the speech and adds timed captions you can edit. Uses your Gemini key from AI Shorts; the audio is sent to Google.</div>
+          </div>
           <div class="text-list" id="textList"><div class="empty-list">No captions or text yet.</div></div>
         </section>
         <section class="drawer-panel audio-panel" id="panel-audio" role="tabpanel" aria-labelledby="tab-audio" data-panel="audio" hidden>

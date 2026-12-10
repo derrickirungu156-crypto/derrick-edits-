@@ -1280,7 +1280,7 @@
       function createAiTask(){const task={cancelled:false,aborts:new Set(),cancel(){task.cancelled=true;task.aborts.forEach((abort)=>{try{abort();}catch{}});},check(){if(task.cancelled)throw new DOMException("Cancelled","AbortError");}};return task;}
       function setAiProgress(stage,fraction,stats){const row=$("#aiProgressRow"),bar=$("#aiProgress");$("#aiStatus").hidden=true;$("#aiUploadError").hidden=true;row.hidden=false;$("#aiStage").textContent=stage;
         if(Number.isFinite(fraction)){const value=Math.max(0,Math.min(1,fraction));bar.value=value;$("#aiPct").textContent=`${Math.floor(value*100)}%`;}else{bar.removeAttribute("value");$("#aiPct").textContent="";}
-        $("#aiStats").textContent=stats||"";}
+        $("#aiStats").textContent=stats||"";if(state.captionBusy)setStatus($("#autoCaptionStatus"),`${stage}${Number.isFinite(fraction)?` ${Math.floor(Math.max(0,Math.min(1,fraction))*100)}%`:""}${stats?` · ${stats}`:""}`,"");}
       function hideAiProgress(){$("#aiProgressRow").hidden=true;$("#aiStatus").hidden=false;}
       function formatEta(seconds){if(!Number.isFinite(seconds)||seconds<0)return"";if(seconds<60)return`~${Math.max(1,Math.round(seconds))}s left`;const m=Math.floor(seconds/60),r=Math.round(seconds%60);return`~${m}m ${String(r).padStart(2,"0")}s left`;}
       function updateGeminiUploadUI(){const key=$("#apiKey").value.trim(),button=$("#forgetUpload");button.hidden=!(state.file&&key&&getCachedGeminiFile(state.file,key));}
@@ -1420,6 +1420,47 @@
         finally{
           state.aiTask=null;hideAiProgress();updateGeminiUploadUI();
           state.busy=false;setAIRequestBusy(false);updateAIAvailability();
+        }
+      });
+      /* ---- Auto captions: Gemini transcribes the speech, the app adds timed captions ---- */
+      function parseCaptionJson(text,duration){
+        let data=null;const cleaned=String(text).replace(/```(?:json)?/gi,"").trim();
+        try{data=JSON.parse(cleaned);}catch{const m=cleaned.match(/\{[\s\S]*\}|\[[\s\S]*\]/);if(m){try{data=JSON.parse(m[0]);}catch{}}}
+        const list=Array.isArray(data)?data:data&&Array.isArray(data.captions)?data.captions:[];
+        const items=list.map((c)=>({start:Number(c.start),end:Number(c.end),text:String(c.text||"").replace(/\s+/g," ").trim().slice(0,180)})).filter((c)=>Number.isFinite(c.start)&&Number.isFinite(c.end)&&c.end>c.start&&c.text&&c.start<duration).map((c)=>({...c,start:Math.max(0,c.start),end:Math.min(duration,Math.max(c.end,c.start+.4))})).sort((a,b)=>a.start-b.start).slice(0,500);
+        for(let i=0;i<items.length-1;i++)if(items[i].end>items[i+1].start)items[i].end=Math.max(items[i].start+.3,items[i+1].start);
+        return items.filter((c)=>c.end-c.start>=.2);
+      }
+      $("#cancelAutoCaption").addEventListener("click",()=>{if(state.aiTask)state.aiTask.cancel();});
+      $("#autoCaption").addEventListener("click",async()=>{
+        const status=$("#autoCaptionStatus"),provider=$("#aiProvider").value,key=$("#apiKey").value.trim(),model=$("#modelId").value.trim()||$("#modelSelect").value;
+        if(state.busy||state.exporting)return;
+        if(!state.file){setStatus(status,"Load a video first.","error");return;}
+        if(state.clips.length>1){setStatus(status,"Auto-captions work on one source clip at a time. Remove the other clips first.","error");return;}
+        if(provider!=="gemini"||!key||!model){setStatus(status,"Open AI Shorts → AI connection, choose Google Gemini, enter your API key and pick a model. Then come back and try again.","error");return;}
+        if(!Number.isFinite(video.duration)||video.duration<=0){setStatus(status,"This video's duration is unavailable.","error");return;}
+        if(!confirm("This uploads the video's audio and picture to Google Gemini to transcribe the speech (videos over 15 MB are first shrunk to a small preview on this device, with the same length and audio). Gemini keeps the uploaded copy for up to 48 hours; use “Remove uploaded copy” in AI Shorts to delete it sooner. Continue?"))return;
+        state.busy=true;state.captionBusy=true;updateAIAvailability();$("#autoCaption").disabled=true;$("#cancelAutoCaption").hidden=false;const task=state.aiTask=createAiTask(),clipId=state.activeClipId;
+        setStatus(status,"Preparing your video for Gemini…","");
+        try{
+          const remote=await prepareGeminiFile(state.file,key,task);task.check();hideAiProgress();setStatus(status,"Gemini is transcribing the speech…","");
+          const prompt=`Transcribe the speech in this video into subtitle captions. Return only valid JSON in this shape: {"captions":[{"start":0.0,"end":2.4,"text":"caption text"}]}. Times are seconds from the very beginning of the video (total length ${video.duration.toFixed(2)} seconds). Keep each caption to one short line of at most 42 characters and at most 5 seconds, splitting long sentences. Transcribe exactly what is said, in the language spoken. Skip silence, music and sound effects. Do not add words that were not spoken.`;
+          const abort=new AbortController(),stopFetch=()=>abort.abort();task.aborts.add(stopFetch);
+          let data;try{const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:"POST",signal:abort.signal,headers:{"x-goog-api-key":key,"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{file_data:{mime_type:remote.mimeType||state.file.type||"video/mp4",file_uri:remote.uri}},{text:prompt}]}],generationConfig:{responseMimeType:"application/json",temperature:0}})});data=await readApiResponse(response);}finally{task.aborts.delete(stopFetch);}
+          const text=(data.candidates||[]).flatMap((c)=>c.content&&c.content.parts?c.content.parts:[]).map((part)=>part.text||"").join("\n");
+          const captions=parseCaptionJson(text,video.duration);
+          if(!captions.length)throw new Error("Gemini did not find any speech to caption in this video.");
+          saveEditHistory();state.texts=state.texts.filter((item)=>!(item.auto&&item.clipId===clipId));
+          captions.forEach((c)=>state.texts.push({id:createId(),clipId,text:c.text,kind:"caption",size:$("#overlaySize").value,position:$("#overlayPosition").value,start:c.start,end:c.end,auto:true}));
+          state.texts.sort((a,b)=>sourceToSequenceTime(a.start,a.clipId)-sourceToSequenceTime(b.start,b.clipId));
+          renderTexts();renderTimeline();drawOverlay();
+          setStatus(status,`Added ${captions.length} caption${captions.length===1?"":"s"}. Check the wording and timing below; each one can be edited or deleted. Running this again replaces the automatic captions.`,"success");
+        }catch(error){
+          hideAiProgress();
+          if(error&&error.name==="AbortError")setStatus(status,"Cancelled. No captions were added.","");
+          else setStatus(status,explainProviderError(error),"error");
+        }finally{
+          state.aiTask=null;state.captionBusy=false;state.busy=false;$("#autoCaption").disabled=false;$("#cancelAutoCaption").hidden=true;updateAIAvailability();updateGeminiUploadUI();
         }
       });
       function renderShorts(){
