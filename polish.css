@@ -76,12 +76,20 @@ input[type=text]:focus,input[type=number]:focus,textarea:focus,select:focus{bord
 /* ---- AI upload progress ---- */
 .ai-status-wrap{flex:1;min-width:0;display:grid;gap:6px}
 .ai-status-wrap .status{margin:0}
-.ai-progress{display:flex;align-items:center;gap:8px}
-.ai-progress progress{flex:1;min-width:0;height:6px;border:0;border-radius:99px;overflow:hidden;background:var(--raised);accent-color:var(--accent);appearance:none}
-.ai-progress progress::-webkit-progress-bar{background:var(--raised);border-radius:99px}
-.ai-progress progress::-webkit-progress-value{background:var(--accent);border-radius:99px}
+.ai-progress{display:grid;gap:7px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));border-radius:10px;background:var(--raised)}
+.ai-progress[hidden],.ai-upload-error[hidden]{display:none}
+.ai-progress-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:12px}
+.ai-progress-head strong{font-weight:650}
+.ai-progress-head span{font-variant-numeric:tabular-nums;font-weight:700;color:var(--accent)}
+.ai-progress-track{display:flex;align-items:center;gap:8px}
+.ai-progress progress{flex:1;min-width:0;height:8px;border:0;border-radius:99px;overflow:hidden;background:var(--panel);accent-color:var(--accent);appearance:none}
+.ai-progress progress::-webkit-progress-bar{background:var(--panel);border-radius:99px}
+.ai-progress progress::-webkit-progress-value{background:var(--accent);border-radius:99px;transition:width .25s ease}
 .ai-progress progress::-moz-progress-bar{background:var(--accent);border-radius:99px}
 .ai-progress .button{min-height:24px;padding:0 10px;font-size:11px}
+.ai-progress-stats{min-height:14px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.ai-upload-error{display:grid;gap:8px;padding:10px 12px;border:1px solid #d6453a;border-radius:10px;background:color-mix(in srgb,#d6453a 12%,var(--raised));font-size:12px;line-height:1.45}
+.ai-upload-error .button{justify-self:start;min-height:26px}
 .ai-forget{justify-self:start;min-height:24px;font-size:11px}
 .ai-progress[hidden],.ai-forget[hidden]{display:none}
 

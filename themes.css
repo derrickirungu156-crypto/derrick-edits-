@@ -501,12 +501,20 @@
 :root:root .export-panel .export-actions,:root:root .export-panel .actions-bar{position:static}
 :root:root .ai-status-wrap{flex:1;min-width:0;display:grid;gap:6px}
 :root:root .ai-status-wrap .status{margin:0}
-:root:root .ai-progress{display:flex;align-items:center;gap:8px}
-:root:root .ai-progress progress{flex:1;min-width:0;height:6px;border:0;border-radius:99px;overflow:hidden;background:var(--raised);accent-color:var(--accent);appearance:none}
-:root:root .ai-progress progress::-webkit-progress-bar{background:var(--raised);border-radius:99px}
-:root:root .ai-progress progress::-webkit-progress-value{background:var(--accent);border-radius:99px}
+:root:root .ai-progress{display:grid;gap:7px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));border-radius:10px;background:var(--raised)}
+:root:root .ai-progress[hidden],:root:root .ai-upload-error[hidden]{display:none}
+:root:root .ai-progress-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:12px}
+:root:root .ai-progress-head strong{font-weight:650}
+:root:root .ai-progress-head span{font-variant-numeric:tabular-nums;font-weight:700;color:var(--accent)}
+:root:root .ai-progress-track{display:flex;align-items:center;gap:8px}
+:root:root .ai-progress progress{flex:1;min-width:0;height:8px;border:0;border-radius:99px;overflow:hidden;background:var(--panel);accent-color:var(--accent);appearance:none}
+:root:root .ai-progress progress::-webkit-progress-bar{background:var(--panel);border-radius:99px}
+:root:root .ai-progress progress::-webkit-progress-value{background:var(--accent);border-radius:99px;transition:width .25s ease}
 :root:root .ai-progress progress::-moz-progress-bar{background:var(--accent);border-radius:99px}
 :root:root .ai-progress .button{min-height:24px;padding:0 10px;font-size:11px}
+:root:root .ai-progress-stats{min-height:14px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+:root:root .ai-upload-error{display:grid;gap:8px;padding:10px 12px;border:1px solid #d6453a;border-radius:10px;background:color-mix(in srgb,#d6453a 12%,var(--raised));font-size:12px;line-height:1.45}
+:root:root .ai-upload-error .button{justify-self:start;min-height:26px}
 :root:root .ai-forget{justify-self:start;min-height:24px;font-size:11px}
 :root:root .ai-progress[hidden],:root:root .ai-forget[hidden]{display:none}
 :root:root .rail-tab{position:relative}

@@ -1277,7 +1277,11 @@
       function setCachedGeminiFile(file,key,remote){const cache=readGeminiCache();cache[geminiCacheKey(file,key)]={name:remote.name,uri:remote.uri,mimeType:remote.mimeType||"video/mp4",expires:remote.expirationTime||new Date(Date.now()+47*3600*1000).toISOString()};writeGeminiCache(cache);}
       function dropCachedGeminiFile(file,key){const cache=readGeminiCache();delete cache[geminiCacheKey(file,key)];writeGeminiCache(cache);}
       function createAiTask(){const task={cancelled:false,aborts:new Set(),cancel(){task.cancelled=true;task.aborts.forEach((abort)=>{try{abort();}catch{}});},check(){if(task.cancelled)throw new DOMException("Cancelled","AbortError");}};return task;}
-      function setAiProgress(message,fraction){setStatus($("#aiStatus"),message,"");const row=$("#aiProgressRow"),bar=$("#aiProgress");row.hidden=false;if(Number.isFinite(fraction))bar.value=Math.max(0,Math.min(1,fraction));else bar.removeAttribute("value");}
+      function setAiProgress(stage,fraction,stats){const row=$("#aiProgressRow"),bar=$("#aiProgress");$("#aiStatus").hidden=true;$("#aiUploadError").hidden=true;row.hidden=false;$("#aiStage").textContent=stage;
+        if(Number.isFinite(fraction)){const value=Math.max(0,Math.min(1,fraction));bar.value=value;$("#aiPct").textContent=`${Math.floor(value*100)}%`;}else{bar.removeAttribute("value");$("#aiPct").textContent="";}
+        $("#aiStats").textContent=stats||"";}
+      function hideAiProgress(){$("#aiProgressRow").hidden=true;$("#aiStatus").hidden=false;}
+      function formatEta(seconds){if(!Number.isFinite(seconds)||seconds<0)return"";if(seconds<60)return`~${Math.max(1,Math.round(seconds))}s left`;const m=Math.floor(seconds/60),r=Math.round(seconds%60);return`~${m}m ${String(r).padStart(2,"0")}s left`;}
       function updateGeminiUploadUI(){const key=$("#apiKey").value.trim(),button=$("#forgetUpload");button.hidden=!(state.file&&key&&getCachedGeminiFile(state.file,key));}
       function megabytes(bytes){return (bytes/1048576).toFixed(bytes<10485760?1:0);}
       async function buildGeminiProxy(file,task,onProgress){
@@ -1327,9 +1331,13 @@
       function xhrSend(task,url,headers,body,onProgress){
         return new Promise((resolve,reject)=>{
           const request=new XMLHttpRequest();request.open("POST",url);Object.keys(headers).forEach((name)=>request.setRequestHeader(name,headers[name]));
-          if(onProgress)request.upload.onprogress=(event)=>{if(event.lengthComputable)onProgress(event.loaded);};
-          const abort=()=>request.abort();task.aborts.add(abort);request.onloadend=()=>task.aborts.delete(abort);
-          request.onload=()=>resolve(request);request.onerror=()=>reject(new Error("Network error while uploading to Google."));request.onabort=()=>reject(new DOMException("Cancelled","AbortError"));request.send(body);
+          let stalled=false,stallTimer=0;const arm=(ms)=>{clearTimeout(stallTimer);stallTimer=setTimeout(()=>{stalled=true;request.abort();},ms);};
+          request.upload.onprogress=(event)=>{arm(30000);if(onProgress&&event.lengthComputable)onProgress(event.loaded);};
+          request.upload.onload=()=>arm(120000);
+          const abort=()=>request.abort();task.aborts.add(abort);request.onloadend=()=>{clearTimeout(stallTimer);task.aborts.delete(abort);};
+          request.onload=()=>resolve(request);request.onerror=()=>reject(new Error("Network error while uploading to Google. Check your connection."));
+          request.onabort=()=>reject(stalled?new Error("The upload stalled: no data moved for a while. Check your connection."):new DOMException("Cancelled","AbortError"));
+          arm(30000);request.send(body);
         });
       }
       function uploadError(request){let message="";try{message=(JSON.parse(request.responseText).error||{}).message;}catch{}return new Error(message||`Google upload failed (${request.status}).`);}
@@ -1353,8 +1361,8 @@
             try{const query=await xhrSend(task,uploadUrl,{"X-Goog-Upload-Command":"query"},null),received=Number(query.getResponseHeader("X-Goog-Upload-Size-Received"));if(Number.isFinite(received)&&received>=0&&received<=total)offset=received;}catch(queryError){if(queryError.name==="AbortError")throw queryError;}
           }
         }
-        if(!uploaded.file||!uploaded.file.name||!uploaded.file.uri)throw new Error("Google did not confirm the uploaded video.");let remote=uploaded.file;
-        for(let i=0;remote.state&&remote.state!=="ACTIVE"&&i<45;i++){task.check();if(remote.state==="FAILED")throw new Error("Gemini could not process this uploaded video.");setAiProgress("Gemini is processing the video…");await new Promise((r)=>setTimeout(r,2000));const polled=await readApiResponse(await fetch(`https://generativelanguage.googleapis.com/v1beta/${remote.name}`,{headers:{"x-goog-api-key":key}}));remote=polled.file||polled;}
+        if(!uploaded.file||!uploaded.file.name||!uploaded.file.uri)throw new Error("Google did not confirm the uploaded video.");let remote=uploaded.file;setAiProgress("Processing video on Gemini…",.95,"Waiting for Gemini to finish preparing the video");
+        for(let i=0;remote.state&&remote.state!=="ACTIVE"&&i<45;i++){task.check();if(remote.state==="FAILED")throw new Error("Gemini could not process this uploaded video.");setAiProgress("Processing video on Gemini…",Math.min(.995,.95+.05*(i+1)/20),"Waiting for Gemini to finish preparing the video");await new Promise((r)=>setTimeout(r,2000));const polled=await readApiResponse(await fetch(`https://generativelanguage.googleapis.com/v1beta/${remote.name}`,{headers:{"x-goog-api-key":key}}));remote=polled.file||polled;}
         if(remote.state&&remote.state!=="ACTIVE")throw new Error("Gemini is still processing the video. Try again shortly.");return remote;
       }
       async function prepareGeminiFile(file,key,task){
@@ -1367,16 +1375,18 @@
         let source=file;
         if(file.size>geminiProxyThreshold){
           try{
-            setAiProgress("Preparing lightweight preview (0%)…",0);
-            const proxy=await buildGeminiProxy(file,task,(fraction)=>setAiProgress(`Preparing lightweight preview (${Math.round(fraction*100)}%)…`,fraction));
+            setAiProgress("Preparing lightweight preview…",0,"Shrinking a copy on this device; your original is untouched");
+            const proxy=await buildGeminiProxy(file,task,(fraction)=>setAiProgress("Preparing lightweight preview…",fraction,"Shrinking a copy on this device; your original is untouched"));
             if(proxy&&proxy.size<file.size)source=proxy;
           }catch(error){if(error.name==="AbortError")throw error;console.warn("Could not build a lightweight preview; uploading the original video.",error);}
         }
-        const remote=await uploadVideo(source,key,task,(sent,total)=>setAiProgress(`Uploading to Gemini (${Math.round(sent/total*100)}% · ${megabytes(sent)} MB/${megabytes(total)} MB)…`,sent/total),file.name);
+        const startedAt=performance.now();
+        const remote=await uploadVideo(source,key,task,(sent,total)=>{const elapsed=(performance.now()-startedAt)/1000,eta=elapsed>1.5&&sent>0?(total-sent)/(sent/elapsed):NaN;setAiProgress("Uploading to Google Gemini…",.95*sent/total,[`${megabytes(sent)} MB / ${megabytes(total)} MB`,formatEta(eta)].filter(Boolean).join(" · "));},file.name);
         setCachedGeminiFile(file,key,remote);return remote;
       }
       async function deleteRemoteFile(name,key){const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/${name}`,{method:"DELETE",headers:{"x-goog-api-key":key}});if(!response.ok)await readApiResponse(response);}
-      $("#cancelAi").addEventListener("click",()=>{if(state.aiTask){state.aiTask.cancel();setStatus($("#aiStatus"),"Cancelling…","");}});
+      $("#cancelAi").addEventListener("click",()=>{if(state.aiTask){state.aiTask.cancel();$("#aiStage").textContent="Cancelling…";}});
+      $("#aiRetry").addEventListener("click",()=>{$("#aiUploadError").hidden=true;$("#generateShorts").click();});
       $("#forgetUpload").addEventListener("click",async()=>{const key=$("#apiKey").value.trim(),entry=state.file&&key?getCachedGeminiFile(state.file,key):null;if(!entry)return;try{await deleteRemoteFile(entry.name,key);}catch(error){if(!/not.?found|403|permission/i.test(error.message)){setStatus($("#aiStatus"),`Could not remove the uploaded copy: ${error.message}`,"error");return;}}dropCachedGeminiFile(state.file,key);updateGeminiUploadUI();setStatus($("#aiStatus"),"The uploaded copy was removed from your Gemini account.","success");});
       $("#generateShorts").addEventListener("click",async()=>{
         const provider=$("#aiProvider").value,key=$("#apiKey").value.trim(),model=$("#modelId").value.trim()||$("#modelSelect").value,promptText=$("#prompt").value.trim();
@@ -1390,11 +1400,11 @@
           :`This samples up to ${sampleCount} frames locally, then sends those images and your prompt to ${providerNames[provider]}. The full video file and audio are not sent by this app. Your API key is sent to the provider${provider==="openai-compatible"?` at ${endpoint}`:""}. Provider charges may apply. Continue?`;
         if(!confirm(confirmation))return;
         state.busy=true;setAIRequestBusy(true);updateAIAvailability();let resultError=null;const task=state.aiTask=createAiTask();
-        setStatus($("#aiStatus"),provider==="gemini"?"Preparing your video for Gemini…":"Sampling video frames locally…","");if(provider==="gemini")$("#aiProgressRow").hidden=false;
+        setStatus($("#aiStatus"),provider==="gemini"?"Preparing your video for Gemini…":"Sampling video frames locally…","");$("#aiUploadError").hidden=true;let stage="upload";if(provider==="gemini")setAiProgress("Preparing your video for Gemini…",NaN);
         try{
           let text="";
           if(provider==="gemini"){
-            const remote=await prepareGeminiFile(state.file,key,task);task.check();$("#aiProgressRow").hidden=true;setStatus($("#aiStatus"),"Asking Gemini for clip ranges…","");
+            const remote=await prepareGeminiFile(state.file,key,task);task.check();stage="analyze";hideAiProgress();setStatus($("#aiStatus"),"Asking Gemini for clip ranges…","");
             const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:"POST",headers:{"x-goog-api-key":key,"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{file_data:{mime_type:remote.mimeType||state.file.type||"video/mp4",file_uri:remote.uri}},{text:`Analyze the supplied video and suggest short-form video clip ranges based on this user request: ${promptText}\n\nReturn only valid JSON in this shape: {"shorts":[{"title":"short title","start":12.3,"end":38.2,"reason":"why this moment fits"}]}. Times must be seconds from the beginning of the video, within its duration (${video.duration.toFixed(2)} seconds). Choose only moments supported by the footage; do not invent events. Keep clips suitable for a standalone short.`}]}],generationConfig:{temperature:0.2,responseMimeType:"application/json"}})});
             const data=await readApiResponse(response);text=(data.candidates||[]).flatMap((candidate)=>candidate.content&&candidate.content.parts?candidate.content.parts:[]).map((part)=>part.text||"").join("\n");
             if(!text)throw new Error("Gemini returned no clip suggestions. Try a different model or prompt.");
@@ -1405,9 +1415,9 @@
             if(!text)throw new Error(`${providerNames[provider]} returned no clip suggestions.`);
           }
           state.shorts=parseSuggestions(text,video.duration);renderShorts();setStatus($("#aiStatus"),`${state.shorts.length} clip suggestion${state.shorts.length===1?"":"s"} ready. Review each range before rendering.`,"success");
-        }catch(error){resultError=error;if(error&&error.name==="AbortError")setStatus($("#aiStatus"),"Cancelled. Nothing more was sent to Gemini.","");else setStatus($("#aiStatus"),explainProviderError(error),"error");}
+        }catch(error){resultError=error;hideAiProgress();if(error&&error.name==="AbortError")setStatus($("#aiStatus"),"Cancelled. Nothing more was sent to Gemini.","");else if(provider==="gemini"&&stage==="upload"){setStatus($("#aiStatus"),"","");$("#aiUploadErrorText").textContent=`Upload failed: ${explainProviderError(error)}`;$("#aiUploadError").hidden=false;}else setStatus($("#aiStatus"),explainProviderError(error),"error");}
         finally{
-          state.aiTask=null;$("#aiProgressRow").hidden=true;updateGeminiUploadUI();
+          state.aiTask=null;hideAiProgress();updateGeminiUploadUI();
           state.busy=false;setAIRequestBusy(false);updateAIAvailability();
         }
       });
