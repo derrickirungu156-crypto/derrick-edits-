@@ -49,7 +49,20 @@ function sendFile(req, res, file, extraHeaders = {}) {
 // so a multi-GB source never has to be loaded into the page's memory.
 const localTokens = new Map();
 const trustedFiles = new Set();
-function trustFile(file) { ff.assertMediaFile(file); trustedFiles.add(path.resolve(file)); }
+// Files the user opened before are remembered on disk, so a saved session can re-open its video from the original location
+// (nothing else can be opened by path from the page).
+let recentFiles = null;
+const recentFilePath = () => path.join(app.getPath("userData"), "recent-files.json");
+function recents() {
+  if (!recentFiles) { try { recentFiles = new Set(JSON.parse(fs.readFileSync(recentFilePath(), "utf8")).filter((p) => typeof p === "string")); } catch { recentFiles = new Set(); } }
+  return recentFiles;
+}
+function rememberFile(file) {
+  const set = recents(); set.delete(file); set.add(file);
+  while (set.size > 200) set.delete(set.values().next().value);
+  try { fs.writeFileSync(recentFilePath(), JSON.stringify([...set])); } catch { /* best effort */ }
+}
+function trustFile(file) { ff.assertMediaFile(file); const resolved = path.resolve(file); trustedFiles.add(resolved); rememberFile(resolved); }
 function tokenFor(file) {
   for (const [token, known] of localTokens) if (known === file) return token;
   const token = crypto.randomBytes(16).toString("hex");
@@ -129,6 +142,12 @@ function requireTrusted(file) {
   ff.assertMediaFile(file);
 }
 
+async function describeFile(file) {
+  const info = await ff.probeMedia(binaries.ffprobe, file), token = tokenFor(file), name = encodeURIComponent(info.name);
+  // url: media:// stream for the <video> element; httpUrl: same bytes over the local http server (same origin as the page).
+  return { ...info, type: MIME[path.extname(file).toLowerCase()] || "video/mp4", mtime: fs.statSync(file).mtimeMs, url: `media://local/${token}/${name}`, httpUrl: `${origin}/__local/${token}/${name}` };
+}
+
 function registerIpc() {
   ipcMain.on("desktop:trust", (_event, file) => { try { trustFile(file); } catch { /* ignore invalid paths */ } });
 
@@ -141,10 +160,16 @@ function registerIpc() {
       if (result.canceled || !result.filePaths[0]) return { ok: true, canceled: true };
       const file = result.filePaths[0];
       trustFile(file);
-      const info = await ff.probeMedia(binaries.ffprobe, file);
-      const token = tokenFor(file), name = encodeURIComponent(info.name);
-      // url: media:// stream for the <video> element; httpUrl: same bytes over the local http server (same origin as the page).
-      return ok({ ...info, url: `media://local/${token}/${name}`, httpUrl: `${origin}/__local/${token}/${name}` });
+      return ok(await describeFile(file));
+    } catch (error) { return fail(error); }
+  });
+
+  // Re-open a file from a saved session. Only paths the user opened before are accepted.
+  ipcMain.handle("desktop:open-path", async (_event, file) => {
+    try {
+      if (typeof file !== "string" || !path.isAbsolute(file) || !recents().has(path.resolve(file))) throw new Error("This file was not opened in this app before.");
+      trustFile(file);
+      return ok(await describeFile(file));
     } catch (error) { return fail(error); }
   });
 

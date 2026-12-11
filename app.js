@@ -413,8 +413,11 @@
         state.downloadUrl=null;$("#saveRenderedClip").hidden=true;$("#saveRenderedClip").removeAttribute("href");$("#saveRenderedClip").removeAttribute("download");
       }
       function createId(){return window.crypto&&crypto.randomUUID?crypto.randomUUID():`${Date.now()}-${Math.random()}`;}
+      // In the desktop app a restored video is a lightweight stand-in streamed from disk (media://), not a copy held in the browser.
+      function makeNativeFile(info){return{name:info.name,size:info.size,type:info.type||"video/mp4",lastModified:info.mtime||0,__nativePath:info.path,__nativeUrl:info.url,slice(){throw new Error("This video is streamed from disk and cannot be uploaded in one piece by the browser.");}};}
+      function fileUrl(file){return file&&file.__nativeUrl?file.__nativeUrl:URL.createObjectURL(file);}
       function readVideoMetadata(file){
-        const url=URL.createObjectURL(file),probe=document.createElement("video");probe.preload="metadata";
+        const url=fileUrl(file),probe=document.createElement("video");probe.crossOrigin="anonymous";probe.preload="metadata";
         return new Promise((resolve,reject)=>{
           let settled=false,timer;
           const cleanup=()=>{clearTimeout(timer);probe.removeEventListener("loadedmetadata",onReady);probe.removeEventListener("error",onError);probe.removeAttribute("src");probe.load();};
@@ -485,7 +488,7 @@
         if(state.busy){toast("Wait for the current operation to finish before replacing the project.");return;}
         if(!file||!file.type.startsWith("video/")){toast("Choose a supported video file.");return;}
         stopClipPreview();stopExportPreview(true);clearRenderedClipDownload();$("#renderStatus").textContent="";state.cropOffsetX=0;video.style.transform="";$("#restoreBanner").hidden=true;
-        state.clips.forEach((clip)=>URL.revokeObjectURL(clip.url));const clip={id:createId(),file,url:URL.createObjectURL(file),duration:null,width:0,height:0};
+        state.clips.forEach((clip)=>URL.revokeObjectURL(clip.url));video.crossOrigin="anonymous";const clip={id:createId(),file,url:fileUrl(file),duration:null,width:0,height:0};
         Object.assign(state,{file,url:clip.url,clips:[clip],activeClipId:clip.id,mediaClipId:clip.id,sourceLoadToken:state.sourceLoadToken+1,segments:[],markers:[],notes:[],tracks:[],measurements:[],texts:[],measureStart:null,selectedAnnotation:null,shorts:[],undoStack:[],redoStack:[]});$("#canvasMiniToolbar").hidden=true;$("#inPoint").value="0";$("#outPoint").value="0";$("#exportDimensions").textContent="Output size follows source video";$("#clipStatus").textContent="";updateHistoryButtons();
         $("#shortList").innerHTML='<div class="empty-list">Prompt-generated clip suggestions appear here. Rendering each suggestion is a separate local action.</div>';$("#comparePanel").classList.remove("visible");video.src=state.url;video.load();setLoaded(false);renderTimeline();renderNotes();renderTracks();renderTexts();setStatus($("#aiStatus"),"No video has been sent to AI.","");
       }
@@ -1331,7 +1334,7 @@
         });
       }
       async function sampleVideoFrames(onProgress){
-        const sampler=document.createElement("video");sampler.preload="auto";sampler.muted=true;
+        const sampler=document.createElement("video");sampler.crossOrigin="anonymous";sampler.preload="auto";sampler.muted=true;
         try{
           await waitForVideoMetadata(sampler);
           const duration=sampler.duration;if(!Number.isFinite(duration)||duration<=0)throw new Error("The video duration is unavailable for frame sampling.");
@@ -1393,7 +1396,7 @@
       async function buildGeminiProxy(file,task,onProgress){
         if(typeof VideoEncoder==="undefined"||typeof AudioEncoder==="undefined"||typeof AudioData==="undefined"||typeof VideoFrame==="undefined"||!window.Mp4Muxer||!HTMLVideoElement.prototype.requestVideoFrameCallback||file.size>1.5*1024*1024*1024)return null;
         const fps=3,sampleRate=16000,videoConfigBase={codec:"avc1.42001f",bitrate:500000,framerate:fps,avc:{format:"avc"}},audioConfig={codec:"mp4a.40.2",sampleRate,numberOfChannels:1,bitrate:64000};
-        const url=URL.createObjectURL(file),media=document.createElement("video");let audioContext=null,videoEncoder=null,audioEncoder=null,abortPlayback=null;
+        const url=fileUrl(file),media=document.createElement("video");media.crossOrigin="anonymous";let audioContext=null,videoEncoder=null,audioEncoder=null,abortPlayback=null;
         const unregister=()=>{if(abortPlayback)task.aborts.delete(abortPlayback);};
         try{
           media.muted=true;media.playsInline=true;media.preload="auto";media.src=url;
@@ -1631,7 +1634,7 @@
       function autosaveSnapshot(){
         const edit=editSnapshot();
         return{v:1,savedAt:Date.now(),activeClipId:state.activeClipId,
-          clips:state.clips.map((clip)=>({id:clip.id,name:clip.file.name,type:clip.file.type,duration:clip.duration,width:clip.width,height:clip.height})),
+          clips:state.clips.map((clip)=>({id:clip.id,path:nativeBridge()?nativePathFor(clip.file):null,name:clip.file.name,type:clip.file.type,duration:clip.duration,width:clip.width,height:clip.height})),
           edit:{segments:edit.segments,markers:edit.markers,notes:edit.notes,tracks:edit.tracks,measurements:edit.measurements,texts:edit.texts,inPoint:edit.inPoint,outPoint:edit.outPoint},
           music:state.musicFile?{name:state.musicFile.name,type:state.musicFile.type,start:state.musicStart||0,begin:state.musicBegin||0,end:state.musicEnd,fadeIn:state.musicFadeIn,fadeOut:state.musicFadeOut,volume:state.musicVolume,label:$("#musicName").textContent}:null,
           source:{volume:state.sourceVolume,muted:state.sourceMuted}};
@@ -1645,7 +1648,7 @@
           const filesKey=state.clips.map((clip)=>`${clip.id}:${clip.file.size}`).join(",")+"|"+(state.musicFile?`${state.musicFile.name}:${state.musicFile.size}`:"");
           if(filesKey!==autosaveFilesKey){
             await sessionDb.clear("files");
-            for(const clip of state.clips)await sessionDb.put("files",clip.id,clip.file);
+            for(const clip of state.clips){if(nativeBridge()&&nativePathFor(clip.file))continue;await sessionDb.put("files",clip.id,clip.file);}
             if(state.musicFile)await sessionDb.put("files","music",state.musicFile);
             autosaveFilesKey=filesKey;
           }
@@ -1665,7 +1668,12 @@
         if(state.busy||autosaveRestoring)return;autosaveRestoring=true;banner.hidden=true;
         try{
           const meta=await sessionDb.get("kv","session");if(!meta||!Array.isArray(meta.clips)||!meta.clips.length)throw new Error("There is no saved session to restore.");
-          const files=[];for(const info of meta.clips){const blob=await sessionDb.get("files",info.id);if(!blob)throw new Error("The saved video is no longer on this device.");files.push(new File([blob],info.name,{type:info.type||blob.type||"video/mp4"}));}
+          const files=[];for(const info of meta.clips){
+            let file=null;
+            if(info.path&&nativeBridge()){try{const opened=await nativeBridge().openPath(info.path);if(opened&&opened.ok)file=makeNativeFile(opened);}catch{}}
+            if(!file){const blob=await sessionDb.get("files",info.id);if(!blob)throw new Error(info.path?"The saved video was moved or deleted. Open it again from its folder.":"The saved video is no longer on this device.");file=new File([blob],info.name,{type:info.type||blob.type||"video/mp4"});}
+            files.push(file);
+          }
           const metadataLoaded=new Promise((resolve)=>video.addEventListener("loadedmetadata",resolve,{once:true}));
           loadFile(files[0]);const first=state.clips[0];first.id=meta.clips[0].id;state.activeClipId=first.id;state.mediaClipId=first.id;
           await metadataLoaded;
@@ -1701,7 +1709,7 @@
       function madeClipSignature(pieces,aspect,fit){return JSON.stringify([pieces.map((p)=>[p.name,p.size,Number(p.start.toFixed(2)),Number(p.end.toFixed(2))]),aspect,fit]);}
       function captureClipThumb(url,time){
         return new Promise((resolve)=>{
-          const media=document.createElement("video");media.muted=true;media.preload="auto";media.playsInline=true;let done=false,timer=0;
+          const media=document.createElement("video");media.crossOrigin="anonymous";media.muted=true;media.preload="auto";media.playsInline=true;let done=false,timer=0;
           const finish=(data)=>{if(done)return;done=true;clearTimeout(timer);media.onloadedmetadata=media.onseeked=media.onerror=null;media.removeAttribute("src");media.load();resolve(data);};
           timer=setTimeout(()=>finish(null),8000);
           media.onloadedmetadata=()=>{try{media.currentTime=Math.min(Math.max(0,time),Math.max(0,media.duration-.05));}catch{finish(null);}};

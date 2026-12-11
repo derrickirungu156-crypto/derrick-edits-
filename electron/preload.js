@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld("desktopAPI", {
   platform: process.platform,
   // Native file dialog. Resolves { ok, canceled? | path, name, size, duration, width, height, fps, hasAudio, url }.
   // `url` streams the file from disk into a <video> element, so nothing is loaded into browser memory.
+  // Re-open a file the user opened earlier (used to restore a saved session without copying the video). Same result as selectVideoFile.
+  openPath: (file) => ipcRenderer.invoke("desktop:open-path", file),
   selectVideoFile: () => ipcRenderer.invoke("desktop:select-video"),
   // Runs native FFmpeg. See electron/README.md for the options object. Resolves { ok, path, size, duration } | { ok:false, canceled? | error }.
   exportClipNative: (options) => ipcRenderer.invoke("desktop:export-clip", options),
