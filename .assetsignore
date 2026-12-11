@@ -11,3 +11,5 @@ wrangler.jsonc
 .gitignore
 .assetsignore
 vendor/ffmpeg
+electron
+release

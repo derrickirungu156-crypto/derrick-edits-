@@ -16,3 +16,17 @@ mp4-muxer 5.2.2 (vendor/mp4-muxer.js): MIT License
   Optional offline MP4 fallback only. If you distribute a build that bundles this
   core, keep these notices and make the corresponding source available. The GPL
   applies to that component, not to this project's own code.
+
+Desktop app only (electron/, never part of the hosted website)
+
+electron 45.7.0: MIT License
+  https://github.com/electron/electron (bundles Chromium and other components under their own licences; see LICENSES.chromium.html in the installed app)
+
+ffmpeg-static 5.3.0 (FFmpeg b6.1.1 binaries): GPL-3.0-or-later
+  https://github.com/eugeneware/ffmpeg-static and https://ffmpeg.org/
+  The desktop installer bundles these FFmpeg binaries and runs them as a separate process. If you
+  distribute an installer, keep these notices and make the corresponding FFmpeg source available
+  (https://ffmpeg.org/download.html). The GPL applies to the FFmpeg binary, not to this project's own code.
+
+ffprobe-static 3.1.0: MIT License (ffprobe binaries are FFmpeg builds under the GPL as above)
+  https://github.com/joshwnj/ffprobe-static

@@ -1,0 +1,33 @@
+{
+  "name": "derricks-edits-desktop",
+  "productName": "Derrick's Edits",
+  "version": "1.0.0",
+  "description": "Desktop build of Derrick's Edits with native FFmpeg export",
+  "main": "main.js",
+  "license": "MIT",
+  "author": "Derrick Irungu Kinyori",
+  "private": true,
+  "scripts": {
+    "dev": "electron . --dev",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder"
+  },
+  "dependencies": {
+    "ffmpeg-static": "5.3.0",
+    "ffprobe-static": "3.1.0"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.derrickedits.app",
+    "productName": "Derrick's Edits",
+    "directories": { "output": "../release" },
+    "files": ["main.js", "preload.js", "ffmpeg.js", "app/**/*", "package.json"],
+    "asarUnpack": ["node_modules/ffmpeg-static/**", "node_modules/ffprobe-static/**"],
+    "win": { "target": ["nsis"] },
+    "mac": { "target": ["dmg"], "category": "public.app-category.video" },
+    "linux": { "target": ["AppImage"], "category": "AudioVideo" }
+  }
+}

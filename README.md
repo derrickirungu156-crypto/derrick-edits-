@@ -30,6 +30,10 @@ The Long-form/Short-form workflow is adapted from [VAR Studio](https://github.co
 - **Auto captions** — in the Text tab, **Auto-caption with Gemini** transcribes the speech and adds timed, editable captions (one line each, replaced if you run it again). It uses the Gemini key and model from AI Shorts and the same shrunk-preview upload, so the audio does go to Google; it asks before sending. Captions are burned into exports like any other.
 - **Gemini upload** — videos over 15 MB are first shrunk on-device to a small preview (640×360, 3 fps, mono audio) with the same length, so clip times still match your full video. The upload is chunked and resumable with a live progress bar, time-left estimate, Cancel and Retry. The uploaded file's address is remembered for up to 48 hours so new prompts do not upload again; use **Remove uploaded copy from Gemini** to delete it earlier.
 
+## Desktop app
+
+`npm run electron:dev` opens the editor in an Electron window; `npm run electron:build` makes an installer (`.exe`, `.dmg` or `.AppImage`, built on the matching OS) with FFmpeg bundled. The desktop shell exposes `window.desktopAPI` for native file picking, native FFmpeg export with progress and cancel, and small audio chunks for Gemini. Details are in `electron/README.md`; the hosted website is unchanged.
+
 ## Run locally
 
 From a terminal in this folder (Windows, macOS or Linux), install and build the local encoder assets before serving or deploying:
@@ -59,6 +63,8 @@ Open [http://127.0.0.1:4173/](http://127.0.0.1:4173/). Serving over localhost en
 - `scripts/serve.mjs` — cross-platform local static server (`npm start`); `serve.ps1` is the older Windows-only equivalent
 - `wrangler.jsonc` and `.assetsignore` — Cloudflare Workers static-assets deploy config
 - `LICENSE` and `THIRD_PARTY_NOTICES.txt` — MIT licence for this project and notices for bundled components
+- `electron/` — desktop app (main process, preload bridge, native FFmpeg helpers); has its own `package.json`
+- `scripts/stage-desktop.mjs` — copies the web files into `electron/app` for packaging
 - `test/` — unit tests (`npm test`); CI runs them with a syntax check on every push and pull request
 
 Encoder dependencies are pinned in `package.json`; generated runtime files are served locally and do not send video to a server. The FFmpeg WASM core is GPL-2.0-or-later; its license and source reference are recorded in `THIRD_PARTY_NOTICES.txt`. Preserve the notices and ensure source availability when distributing the fallback runtime. Manual video work stays in the browser. AI requests go directly from the browser to the selected provider only when you explicitly run and confirm analysis. The API key is stored in this browser's local storage only if you choose to save it.

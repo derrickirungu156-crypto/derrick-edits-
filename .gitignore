@@ -1,2 +1,5 @@
 node_modules/
 vendor/ffmpeg/
+electron/node_modules/
+electron/app/
+release/

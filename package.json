@@ -8,7 +8,9 @@
     "test": "node --test",
     "check": "node --check app.js && node --check timeline.js && node --check service-worker.js",
     "build:themes": "node scripts/build-themes.mjs",
-    "build:encoders": "node scripts/copy-encoder-assets.mjs"
+    "build:encoders": "node scripts/copy-encoder-assets.mjs",
+    "electron:dev": "npm --prefix electron install --no-audit --no-fund && npm --prefix electron run dev",
+    "electron:build": "node scripts/stage-desktop.mjs && npm --prefix electron install --no-audit --no-fund && npm --prefix electron run dist"
   },
   "dependencies": {
     "@ffmpeg/core": "0.12.10",
