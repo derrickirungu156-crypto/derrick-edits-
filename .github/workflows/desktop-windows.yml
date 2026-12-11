@@ -1,0 +1,31 @@
+name: Windows desktop installer
+
+# Builds the NSIS installer on a real Windows runner and uploads it as a downloadable artifact.
+# Run it from the Actions tab (Run workflow) or push a tag such as desktop-v1.0.0.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["desktop-v*"]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Check the real Windows FFmpeg encoders
+        run: |
+          npm --prefix electron ci --no-audit --no-fund
+          node -e "const ff=require('./electron/ffmpeg');const b=ff.resolveBinaries();console.log(b);ff.listEncoders(b.ffmpeg).then(s=>console.log('H.264 encoders in this build:',[...s]));ff.detectEncoder(b.ffmpeg).then(n=>console.log('chosen encoder on this runner:',n))"
+      - name: Build installer
+        run: npm run electron:build
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: derricks-edits-windows-installer
+          path: release/*.exe
+          if-no-files-found: error
