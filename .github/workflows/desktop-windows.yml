@@ -23,6 +23,9 @@ jobs:
       - name: Build installer
         run: npm run electron:build
         env:
+          # Optional code signing: add repository secrets WIN_CSC_LINK (base64 .pfx or URL) and WIN_CSC_KEY_PASSWORD to remove the SmartScreen warning.
+          CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
       - uses: actions/upload-artifact@v4
         with:
