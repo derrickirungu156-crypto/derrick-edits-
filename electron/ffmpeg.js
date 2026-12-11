@@ -8,13 +8,19 @@ const path = require("node:path");
 const MEDIA_EXTENSIONS = new Set([".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".wmv", ".flv", ".ts", ".mts", ".m2ts", ".3gp", ".mpg", ".mpeg", ".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".opus"]);
 const SIZE_FACTORS = { small: 0.75, medium: 1, large: 1.35 };
 
-// Inside a packaged app the binaries live in app.asar.unpacked (see asarUnpack in package.json).
-function unpackedPath(file) { return file ? file.replace(/app\.asar([\\/])/, "app.asar.unpacked$1") : file; }
 
+// app.asar -> app.asar.unpacked so ffmpeg.exe / ffprobe.exe run from the installed program folder (an .exe cannot run from inside an asar).
+// If the unpacked copy is missing for any reason the original path is tried before falling back to PATH.
+function existingBinary(file) {
+  if (!file) return null;
+  const unpacked = file.replace("app.asar", "app.asar.unpacked");
+  if (fs.existsSync(unpacked)) return unpacked;
+  return fs.existsSync(file) ? file : null;
+}
 function resolveBinaries() {
   let ffmpeg = process.env.FFMPEG_PATH || null, ffprobe = process.env.FFPROBE_PATH || null;
-  if (!ffmpeg) { try { ffmpeg = unpackedPath(require("ffmpeg-static")); } catch { /* fall back to PATH */ } }
-  if (!ffprobe) { try { ffprobe = unpackedPath(require("ffprobe-static").path); } catch { /* fall back to PATH */ } }
+  if (!ffmpeg) { try { ffmpeg = existingBinary(require("ffmpeg-static")); } catch { /* fall back to PATH */ } }
+  if (!ffprobe) { try { ffprobe = existingBinary(require("ffprobe-static").path); } catch { /* fall back to PATH */ } }
   return { ffmpeg: ffmpeg || "ffmpeg", ffprobe: ffprobe || "ffprobe" };
 }
 
@@ -171,21 +177,46 @@ function buildExportPlan(options, probes, { encoder = "libx264", fontName = "Ari
 
   args.push("-filter_complex", f.join(";"), "-map", "[vout]", "-map", "[aout]", "-c:v", encoder);
   if (encoder === "libx264") args.push("-preset", "fast", "-profile:v", "high", "-crf", "18", "-maxrate", String(Math.round(bitrate * 1.5)), "-bufsize", String(bitrate * 2));
-  else args.push("-b:v", String(bitrate), "-maxrate", String(Math.round(bitrate * 1.5)), "-bufsize", String(bitrate * 2));
+  else args.push(...hardwareArgs(encoder), "-b:v", String(bitrate), "-maxrate", String(Math.round(bitrate * 1.5)), "-bufsize", String(bitrate * 2));
   args.push("-pix_fmt", "yuv420p", "-r", String(fps), "-force_key_frames", "expr:gte(t,n_forced*2)", "-c:a", "aac", "-b:a", String(audioBitrate), "-ar", "48000", "-movflags", "+faststart", "-t", sec(total));
   return { args, total, width: W, height: H, assText, musicProbe };
 }
 
 // Hardware H.264 encoders are tried once per run and cached; anything that fails falls back to libx264.
 const encoderCache = new Map();
+// Per-encoder quality settings (bitrate-controlled; libx264 uses -preset fast -crf 18 instead).
+function hardwareArgs(encoder) {
+  switch (encoder) {
+    case "h264_nvenc": return ["-preset", "p5", "-profile:v", "high"];
+    case "h264_amf": return ["-quality", "quality", "-profile:v", "high"];
+    case "h264_qsv": return ["-preset", "medium", "-profile:v", "high"];
+    case "h264_videotoolbox": return ["-profile:v", "high"];
+    default: return [];
+  }
+}
+// Priority order per platform. Windows: NVIDIA, then AMD, then Intel, then the CPU (libx264).
+function encoderPriority(platform = process.platform) {
+  return platform === "win32" ? ["h264_nvenc", "h264_amf", "h264_qsv"] : platform === "darwin" ? ["h264_videotoolbox"] : ["h264_nvenc"];
+}
+// Names of H.264 encoders listed by `ffmpeg -encoders` (the build supports them; the GPU may still be absent).
+function parseEncoderList(text) {
+  const found = new Set();
+  for (const line of String(text).split(/\r?\n/)) { const m = /^\s*V[.\w]{5}\s+(\S+)/.exec(line); if (m && /^(h264_|libx264)/.test(m[1])) found.add(m[1]); }
+  return found;
+}
+async function listEncoders(ffmpeg) {
+  try { return parseEncoderList(await runCapture(ffmpeg, ["-hide_banner", "-encoders"], { timeoutMs: 10000 })); } catch { return new Set(); }
+}
 async function detectEncoder(ffmpeg, preference = "auto") {
   if (preference === "software") return "libx264";
   if (encoderCache.has(ffmpeg)) return encoderCache.get(ffmpeg);
-  const candidates = process.platform === "darwin" ? ["h264_videotoolbox"] : process.platform === "win32" ? ["h264_nvenc", "h264_qsv", "h264_amf"] : ["h264_nvenc"];
+  const listed = await listEncoders(ffmpeg);
   let chosen = "libx264";
-  for (const name of candidates) {
-    try { await runCapture(ffmpeg, ["-hide_banner", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.2", "-frames:v", "2", "-c:v", name, "-f", "null", "-"], { timeoutMs: 8000 }); chosen = name; break; }
-    catch { /* not available on this machine */ }
+  for (const name of encoderPriority()) {
+    if (listed.size && !listed.has(name)) continue;
+    // Listing is not enough (the GPU or driver may be missing), so prove it with a tiny real encode using the real flags.
+    try { await runCapture(ffmpeg, ["-hide_banner", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.2", "-frames:v", "2", "-c:v", name, ...hardwareArgs(name), "-pix_fmt", "yuv420p", "-f", "null", "-"], { timeoutMs: 8000 }); chosen = name; break; }
+    catch { /* not usable on this machine */ }
   }
   encoderCache.set(ffmpeg, chosen);
   return chosen;
@@ -260,4 +291,4 @@ async function extractAudioChunk({ binaries, input, start = 0, duration, format 
   return { ok: false, error: lastError || "Audio extraction failed." };
 }
 
-module.exports = { MEDIA_EXTENSIONS, resolveBinaries, probeMedia, buildExportPlan, buildAss, detectEncoder, runFfmpeg, exportClip, extractAudioChunk, assertMediaFile };
+module.exports = { MEDIA_EXTENSIONS, resolveBinaries, probeMedia, buildExportPlan, buildAss, detectEncoder, listEncoders, parseEncoderList, encoderPriority, hardwareArgs, runFfmpeg, exportClip, extractAudioChunk, assertMediaFile };

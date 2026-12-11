@@ -1,7 +1,8 @@
 "use strict";
 // Electron main process for Derrick's Edits. The web UI is served unchanged from a local http server (a secure
 // context, so WebCodecs and the service worker work exactly like in the browser). Heavy work (FFmpeg) happens here.
-const { app, BrowserWindow, dialog, ipcMain, shell, session, powerSaveBlocker, Menu } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, shell, session, powerSaveBlocker, Menu, protocol } = require("electron");
+const { Readable } = require("node:stream");
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -54,6 +55,37 @@ function tokenFor(file) {
   const token = crypto.randomBytes(16).toString("hex");
   localTokens.set(token, file);
   return token;
+}
+
+// media:// streams a file the user picked straight from disk (Windows paths such as C:\\Users\\...\\stream.mp4 included) with
+// HTTP Range support, so a <video> can scrub an 8-hour VOD instantly without file:// restrictions or loading it into RAM.
+// URLs look like media://local/<token>/<name>; the token (not a path) is what authorises the read, so the page cannot ask for
+// arbitrary files. Must be registered as privileged before the app is ready.
+protocol.registerSchemesAsPrivileged([{ scheme: "media", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, bypassCSP: true, corsEnabled: true } }]);
+
+function mediaResponse(request) {
+  const deny = (status) => new Response(null, { status });
+  let url;
+  try { url = new URL(request.url); } catch { return deny(400); }
+  const match = /^\/([0-9a-f]{32})(?:\/|$)/.exec(url.pathname);
+  const file = match && localTokens.get(match[1]);
+  if (!file) return deny(404);
+  let stat;
+  try { stat = fs.statSync(file); } catch { return deny(404); }
+  if (!stat.isFile()) return deny(404);
+  const headers = { "Content-Type": MIME[path.extname(file).toLowerCase()] || "application/octet-stream", "Accept-Ranges": "bytes", "Access-Control-Allow-Origin": "*", "Cache-Control": "no-cache" };
+  const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get("range") || "");
+  let start = 0, end = stat.size - 1, status = 200;
+  if (range && (range[1] || range[2])) {
+    start = range[1] ? Number(range[1]) : stat.size - Number(range[2]);
+    end = range[1] && range[2] ? Number(range[2]) : stat.size - 1;
+    start = Math.max(0, start); end = Math.min(end, stat.size - 1);
+    if (start > end || start >= stat.size) return new Response(null, { status: 416, headers: { ...headers, "Content-Range": `bytes */${stat.size}` } });
+    status = 206; headers["Content-Range"] = `bytes ${start}-${end}/${stat.size}`;
+  }
+  headers["Content-Length"] = String(stat.size ? end - start + 1 : 0);
+  if (request.method === "HEAD" || !stat.size) return new Response(null, { status, headers });
+  return new Response(Readable.toWeb(fs.createReadStream(file, { start, end })), { status, headers });
 }
 
 function startServer() {
@@ -110,7 +142,9 @@ function registerIpc() {
       const file = result.filePaths[0];
       trustFile(file);
       const info = await ff.probeMedia(binaries.ffprobe, file);
-      return ok({ ...info, url: `${origin}/__local/${tokenFor(file)}/${encodeURIComponent(info.name)}` });
+      const token = tokenFor(file), name = encodeURIComponent(info.name);
+      // url: media:// stream for the <video> element; httpUrl: same bytes over the local http server (same origin as the page).
+      return ok({ ...info, url: `media://local/${token}/${name}`, httpUrl: `${origin}/__local/${token}/${name}` });
     } catch (error) { return fail(error); }
   });
 
@@ -186,7 +220,10 @@ else {
     if (isDev) await session.defaultSession.clearCache();
     const started = await startServer();
     origin = started.origin;
+    protocol.handle("media", mediaResponse);
     registerIpc();
+    // Find the best H.264 encoder (Windows: NVIDIA NVENC, AMD AMF, Intel QuickSync, else libx264) in the background so the first export is not delayed.
+    ff.detectEncoder(binaries.ffmpeg).then((name) => { console.log(`[derricks-edits] video encoder: ${name}`); }).catch(() => {});
     if (!isDev) Menu.setApplicationMenu(null);
     createWindow();
     app.on("activate", () => { if (!BrowserWindow.getAllWindows().length) createWindow(); });

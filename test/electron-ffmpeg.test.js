@@ -84,3 +84,30 @@ test("media path validation rejects relative paths and unsupported types", () =>
   assert.throws(() => ff.assertMediaFile("clip.mp4"), /absolute/);
   assert.throws(() => ff.assertMediaFile(path.join(os.tmpdir(), "x.exe")), /Unsupported/);
 });
+
+test("Windows encoder priority is NVENC, AMF, QuickSync, then libx264", () => {
+  assert.deepEqual(ff.encoderPriority("win32"), ["h264_nvenc", "h264_amf", "h264_qsv"]);
+});
+
+test("parseEncoderList reads H.264 encoders from `ffmpeg -encoders` output", () => {
+  const sample = [" V....D libx264              libx264 H.264 (codec h264)", " V....D h264_nvenc          NVIDIA NVENC H.264 encoder (codec h264)", " V....D h264_amf            AMD AMF H.264 Encoder (codec h264)",
+    " V....D h264_qsv            H.264 / AVC (Intel Quick Sync Video acceleration) (codec h264)", " V....D libx265            libx265 H.265", " A....D aac                 AAC"].join("\r\n");
+  assert.deepEqual([...ff.parseEncoderList(sample)].sort(), ["h264_amf", "h264_nvenc", "h264_qsv", "libx264"]);
+});
+
+test("every encoder plan writes yuv420p + faststart MP4; libx264 uses preset fast and CRF 18", { skip }, async () => {
+  const a = make("enc.mp4", ["-f", "lavfi", "-i", "testsrc=size=320x180:rate=25:duration=2", "-pix_fmt", "yuv420p"]);
+  const pa = await ff.probeMedia(binaries.ffprobe, a);
+  for (const encoder of ["libx264", "h264_nvenc", "h264_amf", "h264_qsv"]) {
+    const plan = ff.buildExportPlan({ inputs: [{ path: a, start: 0, end: 1 }], width: 360, height: 640, fit: "blur" }, [pa], { encoder });
+    const args = plan.args, at = (flag) => args[args.indexOf(flag) + 1];
+    assert.equal(at("-c:v"), encoder); assert.equal(at("-pix_fmt"), "yuv420p"); assert.equal(at("-movflags"), "+faststart");
+    if (encoder === "libx264") { assert.equal(at("-preset"), "fast"); assert.equal(at("-crf"), "18"); } else assert.ok(!args.includes("-crf"));
+  }
+});
+
+test("detectEncoder falls back to libx264 when no GPU encoder works", { skip }, async () => {
+  const name = await ff.detectEncoder(binaries.ffmpeg);
+  assert.ok(["libx264", ...ff.encoderPriority()].includes(name));
+  assert.equal(await ff.detectEncoder(binaries.ffmpeg, "software"), "libx264");
+});

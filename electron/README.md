@@ -47,3 +47,9 @@ Captions are rendered by FFmpeg from a generated ASS file (Arial on Windows/Linu
 ## Status
 
 The bridge, FFmpeg module and packaging are tested (`npm test` runs the FFmpeg tests when FFmpeg is available; the app was also launched and driven through the bridge in a virtual display, unpacked and packaged). The web UI now uses the bridge automatically inside the desktop app: **Export MP4** and **Batch Export** run native FFmpeg (a Save dialog for one clip, one folder picker for a batch; live 0-100% progress; Cancel stops FFmpeg), and **AI Shorts / Auto-caption** extract a 32 kbps mono MP3 natively (60-minute parts for long videos), upload only that audio to Gemini and delete it afterwards. The editor falls back to the browser encoder when a file has no known path (for example a restored autosave), when tracking marks are in the range, or if native export fails. Also exposed: `selectOutputFolder()`.
+
+## Windows notes
+
+- **media:// player URL**: `selectVideoFile()` returns `url` as `media://local/<token>/<name>`, streamed from disk with HTTP Range support, so huge files (8-hour VODs) scrub instantly and never load into RAM. The token, not a path, authorises the read. Set `crossOrigin="anonymous"` on a `<video>` that is drawn to a canvas. `httpUrl` is the same file over the local http server.
+- **Encoder order**: at startup the app reads `ffmpeg -encoders` and test-encodes in this order on Windows: `h264_nvenc` (NVIDIA), `h264_amf` (AMD), `h264_qsv` (Intel), then `libx264 -preset fast -crf 18`. A GPU encode that fails mid-export is retried on the CPU. Every MP4 is `yuv420p` with `+faststart`.
+- **Installer**: `npm run electron:build` on Windows makes an NSIS installer (`public/icon.ico`). `ffmpeg.exe` and `ffprobe.exe` are unpacked from the asar (`asarUnpack`) and resolved from `app.asar.unpacked`.

@@ -25,8 +25,8 @@
     "productName": "Derrick's Edits",
     "directories": { "output": "../release" },
     "files": ["main.js", "preload.js", "ffmpeg.js", "app/**/*", "package.json"],
-    "asarUnpack": ["node_modules/ffmpeg-static/**", "node_modules/ffprobe-static/**"],
-    "win": { "target": ["nsis"] },
+    "asarUnpack": ["**/node_modules/ffmpeg-static/**", "**/node_modules/ffprobe-static/**"],
+    "win": { "target": ["nsis"], "icon": "public/icon.ico" },
     "mac": { "target": ["dmg"], "category": "public.app-category.video" },
     "linux": { "target": ["AppImage"], "category": "AudioVideo" }
   }
