@@ -122,6 +122,15 @@ function registerIpc() {
       options.inputs.forEach((input) => requireTrusted(input && input.path));
       if (options.music && options.music.path) requireTrusted(options.music.path);
       let outputPath = options.outputPath;
+      if (!outputPath && options.outputDir) {
+        // Batch export: the folder was picked once with desktop:select-folder; each file is named and de-duplicated here.
+        const dir = path.resolve(String(options.outputDir));
+        if (!allowedOutputDirs.has(dir)) throw new Error("Choose the export folder first.");
+        const base = String(options.fileName || options.suggestedName || "clip").replace(/\.mp4$/i, "").replace(/[^\w .-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "clip";
+        let candidate = path.join(dir, base + ".mp4"), n = 2;
+        while (fs.existsSync(candidate)) candidate = path.join(dir, `${base}-${n++}.mp4`);
+        outputPath = candidate;
+      }
       if (outputPath) {
         if (typeof outputPath !== "string" || !path.isAbsolute(outputPath) || path.extname(outputPath).toLowerCase() !== ".mp4" || !allowedOutputDirs.has(path.dirname(outputPath)))
           throw new Error("Choose where to save the export first.");
@@ -145,6 +154,16 @@ function registerIpc() {
       if (blocker !== null) powerSaveBlocker.stop(blocker);
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setProgressBar(-1);
     }
+  });
+
+  ipcMain.handle("desktop:select-folder", async () => {
+    try {
+      const result = await dialog.showOpenDialog(mainWindow, { title: "Choose a folder for the exported clips", properties: ["openDirectory", "createDirectory"], defaultPath: [...allowedOutputDirs].pop() || app.getPath("videos") });
+      if (result.canceled || !result.filePaths[0]) return { ok: true, canceled: true };
+      const dir = path.resolve(result.filePaths[0]);
+      allowedOutputDirs.add(dir);
+      return ok({ path: dir });
+    } catch (error) { return fail(error); }
   });
 
   ipcMain.handle("desktop:cancel-export", () => { if (activeExport) { activeExport.cancel(); return ok({ canceled: true }); } return ok({ canceled: false }); });

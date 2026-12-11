@@ -34,6 +34,8 @@ The Long-form/Short-form workflow is adapted from [VAR Studio](https://github.co
 
 `npm run electron:dev` opens the editor in an Electron window; `npm run electron:build` makes an installer (`.exe`, `.dmg` or `.AppImage`, built on the matching OS) with FFmpeg bundled. The desktop shell exposes `window.desktopAPI` for native file picking, native FFmpeg export with progress and cancel, and small audio chunks for Gemini. Details are in `electron/README.md`; the hosted website is unchanged.
 
+In the desktop app the editor uses native FFmpeg automatically for MP4 export, Batch Export (pick one folder) and audio-only Gemini uploads (32 kbps mono, 60-minute parts). The browser version is unchanged.
+
 ## Run locally
 
 From a terminal in this folder (Windows, macOS or Linux), install and build the local encoder assets before serving or deploying:

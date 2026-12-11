@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld("desktopAPI", {
   selectVideoFile: () => ipcRenderer.invoke("desktop:select-video"),
   // Runs native FFmpeg. See electron/README.md for the options object. Resolves { ok, path, size, duration } | { ok:false, canceled? | error }.
   exportClipNative: (options) => ipcRenderer.invoke("desktop:export-clip", options),
+  // Native folder picker for Batch Export. Resolves { ok, canceled? | path }. Pass the path back as options.outputDir.
+  selectOutputFolder: () => ipcRenderer.invoke("desktop:select-folder"),
   cancelExport: () => ipcRenderer.invoke("desktop:cancel-export"),
   // callback({ percent, seconds, total, speed }) while an export runs. Returns a function that unsubscribes.
   onExportProgress: (callback) => {

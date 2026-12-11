@@ -170,7 +170,7 @@ function buildExportPlan(options, probes, { encoder = "libx264", fontName = "Ari
   } else f.push("[am]anull[aout]");
 
   args.push("-filter_complex", f.join(";"), "-map", "[vout]", "-map", "[aout]", "-c:v", encoder);
-  if (encoder === "libx264") args.push("-preset", "veryfast", "-profile:v", "high", "-crf", "18", "-maxrate", String(Math.round(bitrate * 1.5)), "-bufsize", String(bitrate * 2));
+  if (encoder === "libx264") args.push("-preset", "fast", "-profile:v", "high", "-crf", "18", "-maxrate", String(Math.round(bitrate * 1.5)), "-bufsize", String(bitrate * 2));
   else args.push("-b:v", String(bitrate), "-maxrate", String(Math.round(bitrate * 1.5)), "-bufsize", String(bitrate * 2));
   args.push("-pix_fmt", "yuv420p", "-r", String(fps), "-force_key_frames", "expr:gte(t,n_forced*2)", "-c:a", "aac", "-b:a", String(audioBitrate), "-ar", "48000", "-movflags", "+faststart", "-t", sec(total));
   return { args, total, width: W, height: H, assText, musicProbe };

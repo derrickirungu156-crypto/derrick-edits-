@@ -513,7 +513,7 @@
       $("#safeZoneToggle").addEventListener("change",drawOverlay);
       $("#longFormMode").addEventListener("click",()=>{if(state.busy)return;$("#exportAspect").value="16:9";updateExportDimensions();updateShortFormatStatus();});
       $("#shortFormMode").addEventListener("click",()=>{if(state.busy)return;$("#exportAspect").value="9:16";updateExportDimensions();updateShortFormatStatus();});
-      $("#exportFit").addEventListener("change",()=>{state.fitChosen=true;});$("#exportAspect").addEventListener("change",()=>{if($("#exportAspect").value==="9:16"&&!state.fitChosen&&$("#exportFit").value==="fit")$("#exportFit").value="blur";updateExportDimensions();updateShortFormatStatus();});$("#exportFit").addEventListener("change",updateExportDimensions);$("#exportQuality").addEventListener("change",updateExportDimensions);$("#exportFormat").addEventListener("change",()=>{clearRenderedClipDownload();updateExportFormatLabels();updateExportSummary();});$("#cancelRender").addEventListener("click",()=>{if(!state.busy)return;state.cancelRequested=true;$("#cancelRender").disabled=true;setStatus($("#renderStatus"),"Canceling local render…","");video.pause();if(state.musicAudio)state.musicAudio.pause();if(state.exportAbort){try{state.exportAbort();}catch{}}if(state.ffmpeg)state.ffmpeg.terminate();});
+      $("#exportFit").addEventListener("change",()=>{state.fitChosen=true;});$("#exportAspect").addEventListener("change",()=>{if($("#exportAspect").value==="9:16"&&!state.fitChosen&&$("#exportFit").value==="fit")$("#exportFit").value="blur";updateExportDimensions();updateShortFormatStatus();});$("#exportFit").addEventListener("change",updateExportDimensions);$("#exportQuality").addEventListener("change",updateExportDimensions);$("#exportFormat").addEventListener("change",()=>{clearRenderedClipDownload();updateExportFormatLabels();updateExportSummary();});$("#cancelRender").addEventListener("click",()=>{if(!state.busy)return;state.cancelRequested=true;$("#cancelRender").disabled=true;if(state.nativeExporting&&window.desktopAPI)window.desktopAPI.cancelExport();setStatus($("#renderStatus"),"Canceling local render…","");video.pause();if(state.musicAudio)state.musicAudio.pause();if(state.exportAbort){try{state.exportAbort();}catch{}}if(state.ffmpeg)state.ffmpeg.terminate();});
       function updateFullscreenButton(){const expanded=document.fullscreenElement===layout||layout.classList.contains("focus-mode");$("#fullscreenToggle").textContent=expanded?"✕ Exit fullscreen":"⛶ Fullscreen";$("#fullscreenToggle").setAttribute("aria-label",expanded?"Exit fullscreen editing workspace":"Expand editing workspace to fullscreen");}
       $("#fullscreenToggle").addEventListener("click",async()=>{if(document.fullscreenElement===layout){await document.exitFullscreen();updateFullscreenButton();return;}if(layout.classList.contains("focus-mode")){layout.classList.remove("focus-mode");updateFullscreenButton();return;}if(typeof layout.requestFullscreen!=="function"){layout.classList.add("focus-mode");updateFullscreenButton();return;}try{await layout.requestFullscreen();}catch(error){layout.classList.add("focus-mode");updateFullscreenButton();toast("Browser fullscreen was blocked; expanded editing workspace instead.");}});
       document.addEventListener("fullscreenchange",updateFullscreenButton);
@@ -983,6 +983,71 @@
           state.ffmpeg=null;if(ffmpeg)ffmpeg.terminate();
         }
       }
+      /* ---- Desktop app bridge: native FFmpeg export and audio extraction (falls back to the browser code when absent) ---- */
+      function nativeBridge(){return window.desktopAPI&&window.desktopAPI.isDesktop?window.desktopAPI:null;}
+      function nativePathFor(file){const api=nativeBridge();if(!api||!file||typeof file!=="object")return null;if(file.__nativePath===undefined){let found=null;try{found=api.getPathForFile(file)||null;}catch{}try{file.__nativePath=found;}catch{}return found;}return file.__nativePath;}
+      function buildNativeExportOptions(ranges,rangeStart,size){
+        const inputs=[];
+        for(const range of ranges){const clip=getClipById(range.clipId),file=clip&&nativePathFor(clip.file);if(!file)return null;inputs.push({path:file,start:range.start,end:range.end});}
+        if(state.tracks.some((item)=>ranges.some((range)=>range.clipId===item.clipId&&item.time>=range.start-.05&&item.time<=range.end+.05)))return null;
+        const texts=[];let elapsed=0;
+        for(const range of ranges){
+          for(const item of state.texts){if(item.clipId!==range.clipId)continue;const from=Math.max(item.start,range.start),to=Math.min(item.end,range.end);if(to-from<.04)continue;texts.push({text:item.text,kind:item.kind,size:item.size,position:item.position,x:item.x,y:item.y,start:elapsed+from-range.start,end:elapsed+to-range.start});}
+          elapsed+=range.end-range.start;
+        }
+        let music=null;
+        if(state.musicAudio&&state.musicFile){
+          const file=nativePathFor(state.musicFile);if(!file)return null;
+          clampFades();const length=getMusicLength(),relative=(state.musicStart||0)-rangeStart;let offset=getMusicBegin(),start=relative,duration=length;
+          if(relative<0){offset-=relative;start=0;duration=length+relative;}
+          if(duration>.1)music={path:file,start,offset,duration,volume:state.musicVolume,fadeIn:Math.min(state.musicFadeIn||0,duration),fadeOut:Math.min(state.musicFadeOut||0,duration)};
+        }
+        return{inputs,width:size.width,height:size.height,fit:$("#exportFit").value,cropOffsetX:state.cropOffsetX||0,fps:getExportFps(),videoBitrate:getVideoBitrate(size),audioBitrate:192000,
+          sourceVolume:state.sourceVolume,sourceMuted:state.sourceMuted,music,color:{brightness:Number($("#colorBrightness").value),contrast:Number($("#colorContrast").value),saturation:Number($("#colorSaturation").value)},texts};
+      }
+      // Returns true when the clip was exported natively, false when the caller should use the browser encoder.
+      async function tryNativeExport(ranges,rangeStart,title,size,options){
+        const api=nativeBridge();if(!api)return false;const payload=buildNativeExportOptions(ranges,rangeStart,size);if(!payload)return false;
+        const name=(title||"short").replace(/[^\w-]+/g,"-").replace(/^-|-$/g,"").slice(0,60)||"short";
+        const unsubscribe=api.onExportProgress((progress)=>updateRenderProgress(Math.max(.02,Math.min(1,(progress.percent||0)/100)),"Exporting with native FFmpeg…"));
+        state.nativeExporting=true;let result;
+        try{
+          setStatus($("#renderStatus"),options.outputDir?"Exporting with native FFmpeg…":"Choose where to save the clip…","");
+          result=await api.exportClipNative({...payload,suggestedName:name,...(options.outputDir?{outputDir:options.outputDir,fileName:options.fileName||name}:{})});
+        }finally{unsubscribe();state.nativeExporting=false;}
+        if(state.cancelRequested||(result&&result.canceled))throw new Error("Export canceled.");
+        if(!result||!result.ok){console.warn("Native export failed; using the browser encoder.",result&&result.error);setStatus($("#renderStatus"),`Native export failed (${(result&&result.error)||"unknown error"}); using the browser encoder instead.`,"");return false;}
+        updateRenderProgress(1,"Render complete.");
+        if(!options.skipSave){try{saveMadeClip({title:options.clipTitle,auto:true});}catch{}}
+        setStatus($("#renderStatus"),`Clip saved to ${result.path}`,"success");return true;
+      }
+      async function geminiAudioParts(file,key,task,duration){
+        const api=nativeBridge(),source=api&&nativePathFor(file);if(!source)return null;
+        const chunkSeconds=3600,count=Math.max(1,Math.ceil(duration/chunkSeconds-1e-6)),parts=[],baseName=file.name.replace(/\.[^.]+$/,"").slice(0,60)||"audio";
+        try{
+          for(let i=0;i<count;i++){
+            task.check();const offset=i*chunkSeconds,length=Math.min(chunkSeconds,duration-offset),label=count>1?` (part ${i+1} of ${count})`:"";
+            setAiProgress(`Extracting audio${label}…`,.02+.9*i/count,"Native FFmpeg · 32 kbps mono");
+            let result;try{result=await api.extractAudioChunk({path:source,start:offset,duration:length,format:"mp3",bitrate:32000});}catch(error){throw new Error(error&&error.message||"Audio extraction failed.");}
+            if(!result||!result.ok||!result.data)throw new Error((result&&result.error)||"Audio extraction failed.");
+            task.check();const blob=new Blob([result.data],{type:result.mime||"audio/mpeg"}),startedAt=performance.now();
+            const remote=await uploadVideo(blob,key,task,(sent,total)=>{const elapsed=(performance.now()-startedAt)/1000,eta=elapsed>1.5&&sent>0?(total-sent)/(sent/elapsed):NaN;setAiProgress(`Uploading audio${label}…`,(i+.95*sent/total)/count,[`${megabytes(sent)} MB / ${megabytes(total)} MB`,formatEta(eta)].filter(Boolean).join(" · "));},`${baseName}-audio-${i+1}.mp3`);
+            parts.push({offset,duration:length,remote:{...remote,mimeType:remote.mimeType||"audio/mpeg"}});
+          }
+        }catch(error){
+          if(error&&error.name==="AbortError")throw error;
+          if(parts.length){await Promise.all(parts.map((part)=>deleteRemoteFile(part.remote.name,key).catch(()=>{})));}
+          if(/Audio extraction|audio stream|no audio|Output file does not contain/i.test(error.message||"")){console.warn("Native audio extraction unavailable; using the video upload instead.",error);return null;}
+          throw error;
+        }
+        return parts;
+      }
+      async function geminiGenerateText(model,key,task,parts,generationConfig){
+        const abort=new AbortController(),stop=()=>abort.abort();task.aborts.add(stop);
+        try{const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:"POST",signal:abort.signal,headers:{"x-goog-api-key":key,"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts}],generationConfig})});
+          const data=await readApiResponse(response);return(data.candidates||[]).flatMap((candidate)=>candidate.content&&candidate.content.parts?candidate.content.parts:[]).map((part)=>part.text||"").join("\n");
+        }finally{task.aborts.delete(stop);}
+      }
       async function renderRange(start,end,title,options={}){
         if(state.busy)return;stopClipPreview();stopExportPreview(true);const ranges=getClipRanges(start,end);
         if(!ranges.length)throw new Error("The selected source range contains no remaining video pieces.");
@@ -1000,6 +1065,7 @@
           if(state.cancelRequested)throw new Error("Export canceled.");
           const outputSize=getExportDimensions();output.width=outputSize.width;output.height=outputSize.height;
           if(!output.width||!output.height)throw new Error("The selected video has no decoded frame to export.");
+          if(format==="mp4"&&await tryNativeExport(ranges,start,title,outputSize,options))return;
           let blob;
           if(format==="mp4"){
             const config=await getMP4WebCodecsConfig(outputSize);
@@ -1435,7 +1501,10 @@
         if(!Number.isFinite(video.duration)||video.duration<=0){setStatus($("#aiStatus"),"The selected video's duration is unavailable for AI analysis.","error");return;}
         let endpoint="";if(provider==="openai-compatible"){try{endpoint=getCompatibleBaseUrl();}catch(error){setStatus($("#aiStatus"),error.message,"error");return;}}
         const sampleCount=Math.min(32,Math.max(1,Math.ceil(video.duration/5)));
-        const confirmation=provider==="gemini"
+        const audioOnly=provider==="gemini"&&Boolean(nativePathFor(state.file));
+        const confirmation=provider==="gemini"&&audioOnly
+          ?"This extracts the audio on this computer into a small 32 kbps mono file (split into 60-minute parts for long videos) and uploads only that audio to Google Gemini for AI analysis, so Gemini hears the video but does not see the picture. Gemini keeps the uploaded audio for up to 48 hours; the app asks Google to delete it when the analysis finishes. Continue?"
+          :provider==="gemini"
           ?"This uploads the selected video to Google Gemini for AI analysis (videos over 15 MB are first shrunk to a small preview on this device, with the same length and audio). Manual editing does not upload it. Gemini keeps the uploaded copy for up to 48 hours so you can try other prompts without uploading again; use “Remove uploaded copy” to delete it sooner. Continue?"
           :`This samples up to ${sampleCount} frames locally, then sends those images and your prompt to ${providerNames[provider]}. The full video file and audio are not sent by this app. Your API key is sent to the provider${provider==="openai-compatible"?` at ${endpoint}`:""}. Provider charges may apply. Continue?`;
         if(!confirm(confirmation))return;
@@ -1443,7 +1512,23 @@
         setStatus($("#aiStatus"),provider==="gemini"?"Preparing your video for Gemini…":"Sampling video frames locally…","");$("#aiUploadError").hidden=true;let stage="upload";if(provider==="gemini")setAiProgress("Preparing your video for Gemini…",NaN);
         try{
           let text="";
-          if(provider==="gemini"){
+          let audioParts=null;
+          if(provider==="gemini"&&audioOnly){
+            audioParts=await geminiAudioParts(state.file,key,task,video.duration);task.check();
+            if(audioParts){
+              stage="analyze";hideAiProgress();const found=[];
+              try{
+                for(let i=0;i<audioParts.length;i++){
+                  const part=audioParts[i];setStatus($("#aiStatus"),audioParts.length>1?`Asking Gemini for clip ranges (part ${i+1} of ${audioParts.length})…`:"Asking Gemini for clip ranges…","");
+                  const reply=await geminiGenerateText(model,key,task,[{file_data:{mime_type:part.remote.mimeType,file_uri:part.remote.uri}},{text:`You are given only the audio track of a video${audioParts.length>1?` (part ${i+1} of ${audioParts.length}, ${part.duration.toFixed(0)} seconds long)`:""}. Based on what is said and heard, suggest short-form video clip ranges for this user request: ${promptText}\n\nReturn only valid JSON in this shape: {"shorts":[{"title":"short title","start":12.3,"end":38.2,"reason":"why this moment fits"}]}. Times must be seconds from the beginning of this audio, within its duration (${part.duration.toFixed(2)} seconds). Choose only moments supported by the audio; do not invent events. Keep clips suitable for a standalone short.`}],{temperature:0.2,responseMimeType:"application/json"});
+                  if(reply){try{parseSuggestions(reply,part.duration+.5).forEach((item)=>found.push({...item,start:item.start+part.offset,end:item.end+part.offset}));}catch(parseError){if(audioParts.length===1)throw parseError;}}
+                }
+              }finally{await Promise.all(audioParts.map((part)=>deleteRemoteFile(part.remote.name,key).catch(()=>{})));}
+              if(!found.length)throw new Error("Gemini returned no clip suggestions. Try a different model or prompt.");
+              text=JSON.stringify({shorts:found});
+            }
+          }
+          if(provider==="gemini"&&!audioParts){
             const remote=await prepareGeminiFile(state.file,key,task);task.check();stage="analyze";hideAiProgress();setStatus($("#aiStatus"),"Asking Gemini for clip ranges…","");
             const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:"POST",headers:{"x-goog-api-key":key,"Content-Type":"application/json"},body:JSON.stringify({contents:[{parts:[{file_data:{mime_type:remote.mimeType||state.file.type||"video/mp4",file_uri:remote.uri}},{text:`Analyze the supplied video and suggest short-form video clip ranges based on this user request: ${promptText}\n\nReturn only valid JSON in this shape: {"shorts":[{"title":"short title","start":12.3,"end":38.2,"reason":"why this moment fits"}]}. Times must be seconds from the beginning of the video, within its duration (${video.duration.toFixed(2)} seconds). Choose only moments supported by the footage; do not invent events. Keep clips suitable for a standalone short.`}]}],generationConfig:{temperature:0.2,responseMimeType:"application/json"}})});
             const data=await readApiResponse(response);text=(data.candidates||[]).flatMap((candidate)=>candidate.content&&candidate.content.parts?candidate.content.parts:[]).map((part)=>part.text||"").join("\n");
@@ -1478,10 +1563,28 @@
         if(state.clips.length>1){setStatus(status,"Auto-captions work on one source clip at a time. Remove the other clips first.","error");return;}
         if(provider!=="gemini"||!key||!model){setStatus(status,"Open AI Shorts → AI connection, choose Google Gemini, enter your API key and pick a model. Then come back and try again.","error");return;}
         if(!Number.isFinite(video.duration)||video.duration<=0){setStatus(status,"This video's duration is unavailable.","error");return;}
-        if(!confirm("This uploads the video's audio and picture to Google Gemini to transcribe the speech (videos over 15 MB are first shrunk to a small preview on this device, with the same length and audio). Gemini keeps the uploaded copy for up to 48 hours; use “Remove uploaded copy” in AI Shorts to delete it sooner. Continue?"))return;
+        const audioOnly=Boolean(nativePathFor(state.file));
+        if(!confirm(audioOnly?"This extracts the speech audio on this computer into a small 32 kbps mono file (split into 60-minute parts for long videos) and uploads only that audio to Google Gemini to transcribe it. Gemini keeps the uploaded copy for up to 48 hours; the app asks Google to delete it as soon as the captions are ready. Continue?":"This uploads the video's audio and picture to Google Gemini to transcribe the speech (videos over 15 MB are first shrunk to a small preview on this device, with the same length and audio). Gemini keeps the uploaded copy for up to 48 hours; use “Remove uploaded copy” in AI Shorts to delete it sooner. Continue?"))return;
         state.busy=true;state.captionBusy=true;updateAIAvailability();$("#autoCaption").disabled=true;$("#cancelAutoCaption").hidden=false;const task=state.aiTask=createAiTask(),clipId=state.activeClipId;
         setStatus(status,"Preparing your video for Gemini…","");
         try{
+          const audioParts=audioOnly?await geminiAudioParts(state.file,key,task,video.duration):null;task.check();
+          if(audioParts){
+            hideAiProgress();let captions=[];
+            try{
+              for(let i=0;i<audioParts.length;i++){
+                const part=audioParts[i];setStatus(status,audioParts.length>1?`Gemini is transcribing the speech (part ${i+1} of ${audioParts.length})…`:"Gemini is transcribing the speech…","");
+                const reply=await geminiGenerateText(model,key,task,[{file_data:{mime_type:part.remote.mimeType,file_uri:part.remote.uri}},{text:`Transcribe the speech in this audio into subtitle captions. Return only valid JSON in this shape: {"captions":[{"start":0.0,"end":2.4,"text":"caption text"}]}. Times are seconds from the very beginning of this audio (total length ${part.duration.toFixed(2)} seconds). Keep each caption to one short line of at most 42 characters and at most 5 seconds, splitting long sentences. Transcribe exactly what is said, in the language spoken. Skip silence, music and sound effects. Do not add words that were not spoken.`}],{responseMimeType:"application/json",temperature:0});
+                captions=captions.concat(parseCaptionJson(reply,part.duration).map((c)=>({...c,start:c.start+part.offset,end:c.end+part.offset})));
+              }
+            }finally{await Promise.all(audioParts.map((part)=>deleteRemoteFile(part.remote.name,key).catch(()=>{})));}
+            if(!captions.length)throw new Error("Gemini did not find any speech to caption in this video.");
+            saveEditHistory();state.texts=state.texts.filter((item)=>!(item.auto&&item.clipId===clipId));
+            captions.forEach((c)=>state.texts.push({id:createId(),clipId,text:c.text,kind:"caption",size:$("#overlaySize").value,position:$("#overlayPosition").value,start:c.start,end:Math.min(c.end,video.duration),auto:true}));
+            state.texts.sort((x,y)=>sourceToSequenceTime(x.start,x.clipId)-sourceToSequenceTime(y.start,y.clipId));
+            renderTexts();renderTimeline();drawOverlay();
+            setStatus(status,`Added ${captions.length} caption${captions.length===1?"":"s"}. Check the wording and timing below; each one can be edited or deleted. Running this again replaces the automatic captions.`,"success");return;
+          }
           const remote=await prepareGeminiFile(state.file,key,task);task.check();hideAiProgress();setStatus(status,"Gemini is transcribing the speech…","");
           const prompt=`Transcribe the speech in this video into subtitle captions. Return only valid JSON in this shape: {"captions":[{"start":0.0,"end":2.4,"text":"caption text"}]}. Times are seconds from the very beginning of the video (total length ${video.duration.toFixed(2)} seconds). Keep each caption to one short line of at most 42 characters and at most 5 seconds, splitting long sentences. Transcribe exactly what is said, in the language spoken. Skip silence, music and sound effects. Do not add words that were not spoken.`;
           const abort=new AbortController(),stopFetch=()=>abort.abort();task.aborts.add(stopFetch);
@@ -1713,6 +1816,12 @@
         if(state.batch||state.busy)return;
         const ids=batchTargetIds();if(!ids.length)return;
         if(!state.loaded){toast("Load the source video first, then export your clips.");return;}
+        const desktop=nativeBridge();let outputDir=null;
+        if(desktop&&$("#exportFormat").value==="mp4"||desktop&&batchPresets[$("#batchPreset").value]&&batchPresets[$("#batchPreset").value].format==="mp4"){
+          const pick=await desktop.selectOutputFolder();
+          if(pick&&pick.ok&&pick.canceled){toast("Batch export canceled. Choose a folder to save the clips into.");return;}
+          if(pick&&pick.ok&&pick.path)outputDir=pick.path;
+        }
         const preset=batchPresets[$("#batchPreset").value]||null,batch=state.batch={cancelled:false},done=[],failed=[];
         $("#batchCard").hidden=false;$("#batchCancel").disabled=false;updateBatchControls();setBatchOverall(0,ids.length,"Starting batch export…");updateBatchClipProgress(0);
         try{
@@ -1723,7 +1832,7 @@
             if(batch.cancelled)break;
             if(preset){setSelectValue("#exportAspect",preset.aspect);setSelectValue("#exportFit",preset.fit);setSelectValue("#exportQuality",preset.quality);setSelectValue("#exportFormat",preset.format);}
             try{
-              const range=getClipRange();await renderRange(range.start,range.end,`${entry.title}-short`,{skipSave:true});done.push(entry.title);
+              const range=getClipRange();await renderRange(range.start,range.end,`${entry.title}-short`,{skipSave:true,...(outputDir?{outputDir,fileName:`${entry.title}-short`}:{})});done.push(entry.title);
             }catch(error){
               if(batch.cancelled||error.message==="Export canceled.")break;
               failed.push(`${entry.title} (${error.message})`);
