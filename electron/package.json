@@ -26,8 +26,8 @@
     "directories": { "output": "../release" },
     "files": ["main.js", "preload.js", "ffmpeg.js", "app/**/*", "package.json"],
     "asarUnpack": ["**/node_modules/ffmpeg-static/**", "**/node_modules/ffprobe-static/**"],
-    "win": { "target": ["nsis"], "icon": "public/icon.ico" },
-    "mac": { "target": ["dmg"], "category": "public.app-category.video" },
-    "linux": { "target": ["AppImage"], "category": "AudioVideo" }
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "public/icon.ico", "files": ["!**/node_modules/ffprobe-static/bin/{darwin,linux}/**", "!**/node_modules/ffprobe-static/bin/win32/ia32/**"] },
+    "mac": { "target": ["dmg"], "category": "public.app-category.video", "files": ["!**/node_modules/ffprobe-static/bin/{win32,linux}/**"] },
+    "linux": { "target": ["AppImage"], "category": "AudioVideo", "files": ["!**/node_modules/ffprobe-static/bin/{win32,darwin}/**", "!**/node_modules/ffprobe-static/bin/linux/ia32/**"] }
   }
 }
