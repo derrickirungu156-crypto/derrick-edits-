@@ -263,3 +263,27 @@ input[type=text]:focus,input[type=number]:focus,textarea:focus,select:focus{bord
   .tool-drawer{height:min(46dvh,460px)}
   .inline .button{flex:0 0 auto;white-space:nowrap}
 }
+
+/* ---- AI editor: Find moments ---- */
+.ai-modes{display:flex;gap:4px;padding:3px;border:1px solid var(--line);border-radius:9px;background:var(--raised)}
+.ai-mode{flex:1;min-height:28px;padding:0 10px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted);font-size:11px;font-weight:700}
+.ai-mode:hover:not(.active){color:var(--text)}
+.ai-mode.active{border-color:var(--accent);color:var(--accent);background:transparent}
+.ai-mode:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.short-list[hidden],.moment-section[hidden],.moment-tray[hidden],.ai-chips[hidden]{display:none}
+.moment-section{display:flex;flex-direction:column;gap:8px}
+.moment-tray{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--raised)}
+.moment-tray-count{font-size:11px;font-weight:700;color:var(--text)}
+.moment-tray-actions{display:flex;flex-wrap:wrap;gap:6px}
+.moment-tray-actions .button{min-height:26px;padding:0 8px;font-size:10px}
+.moment-list{display:grid;gap:7px}
+.moment-card.attached{border-color:var(--accent)}
+.moment-head{display:flex;gap:9px;align-items:flex-start}
+.moment-thumb{flex:0 0 72px;width:72px;aspect-ratio:16/9;overflow:hidden;border:1px solid var(--line);border-radius:6px;background:#0b0c0e}
+.moment-thumb img{display:block;width:100%;height:100%;object-fit:cover}
+.moment-info{min-width:0;flex:1}
+.moment-trim{display:grid;gap:4px;margin-top:8px}
+.moment-trim-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.moment-trim-label{min-width:34px;color:var(--muted);font-size:9px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.moment-trim .button{min-height:24px;padding:0 7px;font-size:9px}
+.moment-card .short-actions{flex-wrap:wrap}

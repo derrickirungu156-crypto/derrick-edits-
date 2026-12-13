@@ -157,7 +157,8 @@
         </section>
         <section class="drawer-panel ai-editor" id="panel-ai" role="tabpanel" aria-labelledby="tab-ai" data-panel="ai" hidden>
           <div class="drawer-heading"><h2>AI editor</h2><span class="ai-conn" id="aiConn" data-state="off"><span class="ai-conn-dot" aria-hidden="true"></span><span id="aiConnText">No key yet</span></span></div>
-          <p class="ai-lede">Describe the Shorts you want. The editor finds the moments and lets you review each one before anything is cut.</p>
+          <p class="ai-lede" id="aiLede">Describe the Shorts you want. The editor finds the moments and lets you review each one before anything is cut.</p>
+          <div class="ai-modes" role="group" aria-label="What should the AI do?"><button type="button" class="ai-mode active" data-ai-mode="shorts" aria-pressed="true">Shorts</button><button type="button" class="ai-mode" data-ai-mode="moments" aria-pressed="false">Find moments</button></div>
           <details class="ai-connection" id="aiConnection">
             <summary><span>Connection</span><small id="aiConnSummary">Choose a provider and add a key</small></summary>
             <div class="ai-connection-body">
@@ -172,9 +173,22 @@
           <div class="ai-thread" id="aiThread" aria-live="polite">
             <div class="ai-msg ai-msg-system"><span class="ai-avatar" aria-hidden="true">✦</span><div class="ai-status-wrap"><div class="status" id="aiStatus" role="status">No video has been sent to AI.</div><div class="ai-progress" id="aiProgressRow" hidden><div class="ai-progress-head"><strong id="aiStage">Uploading to Google Gemini…</strong><span id="aiPct">0%</span></div><div class="ai-progress-track"><progress id="aiProgress" max="1" value="0" aria-labelledby="aiStage"></progress><button class="button" id="cancelAi" type="button">Cancel</button></div><div class="ai-progress-stats" id="aiStats" aria-live="off"></div></div><div class="ai-upload-error" id="aiUploadError" role="alert" hidden><span id="aiUploadErrorText"></span><button class="button primary" id="aiRetry" type="button">Retry Upload</button></div><button class="button subtle ai-forget" id="forgetUpload" type="button" hidden>Remove uploaded copy from Gemini</button></div></div>
             <div class="short-list" id="shortList"><div class="empty-list">Suggested clips appear here, each with a time range you can preview, use or render.</div></div>
+            <div class="moment-section" id="momentSection" hidden>
+              <div class="moment-tray" id="momentTray" hidden>
+                <span class="moment-tray-count" id="momentTrayCount">0 attached</span>
+                <div class="moment-tray-actions"><button class="button" id="momentAttachAll" type="button">Attach all</button><button class="button subtle" id="momentDetachAll" type="button">Detach all</button><button class="button primary" id="momentKeepOnly" type="button" title="Cut the timeline down to the attached moments">Keep only attached</button></div>
+              </div>
+              <div class="moment-list" id="momentList"><div class="empty-list">Search the video for a moment, e.g. “when everyone laughs”. Each match can be previewed, trimmed, captioned and attached to the timeline.</div></div>
+            </div>
           </div>
           <div class="ai-composer">
-            <div class="ai-chips" role="group" aria-label="Prompt ideas">
+            <div class="ai-chips" id="aiChipsMoments" role="group" aria-label="Moment search ideas" hidden>
+              <button type="button" class="ai-chip" data-prompt="People laughing or reacting.">Laughing or reacting</button>
+              <button type="button" class="ai-chip" data-prompt="Someone speaking directly to the camera.">Speaking to camera</button>
+              <button type="button" class="ai-chip" data-prompt="Every time the scene or location changes.">Scene changes</button>
+              <button type="button" class="ai-chip" data-prompt="Moments with on-screen text, graphics or a product close-up.">Text or product on screen</button>
+            </div>
+            <div class="ai-chips" id="aiChipsShorts" role="group" aria-label="Prompt ideas">
               <button type="button" class="ai-chip" data-prompt="Find the most energetic moments with a clear payoff, 20 to 40 seconds each.">Energetic moments</button>
               <button type="button" class="ai-chip" data-prompt="Pick moments that work as a strong hook in the first 3 seconds, then deliver a clear takeaway.">Strong hooks</button>
               <button type="button" class="ai-chip" data-prompt="Find the funniest or most surprising moments that make sense without context.">Funny or surprising</button>

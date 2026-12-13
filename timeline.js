@@ -80,5 +80,39 @@
     return sequenceStart === null || sequenceEnd === null ? null : { start: sequenceStart, end: sequenceEnd };
   }
 
-  return { sequenceDuration, sourceToSequenceTime, sequenceToSourceTime, getClipRanges, getSequenceRangeForSource };
+  // Sort ranges and merge any that overlap or touch, dropping empty or invalid ones.
+  function mergeRanges(ranges) {
+    const sorted = ranges
+      .filter((range) => Number.isFinite(range.start) && Number.isFinite(range.end) && range.end > range.start)
+      .map((range) => ({ start: range.start, end: range.end }))
+      .sort((a, b) => a.start - b.start);
+    const merged = [];
+    sorted.forEach((range) => {
+      const last = merged[merged.length - 1];
+      if (last && range.start <= last.end) last.end = Math.max(last.end, range.end);
+      else merged.push(range);
+    });
+    return merged;
+  }
+
+  // Keep only the given source ranges of one clip, in order; other clips' segments are untouched.
+  // Parts of the clip that were already cut stay cut.
+  function keepOnlyRanges(segments, clipId, ranges) {
+    const keep = mergeRanges(ranges);
+    const result = [];
+    segments.forEach((segment) => {
+      if (segment.clipId !== clipId) {
+        result.push({ ...segment });
+        return;
+      }
+      keep.forEach((range) => {
+        const start = Math.max(segment.start, range.start);
+        const end = Math.min(segment.end, range.end);
+        if (end > start) result.push({ ...segment, start, end });
+      });
+    });
+    return result;
+  }
+
+  return { sequenceDuration, sourceToSequenceTime, sequenceToSourceTime, getClipRanges, getSequenceRangeForSource, mergeRanges, keepOnlyRanges };
 });

@@ -64,3 +64,22 @@ test("sequence -> source -> sequence round-trips for every kept position", () =>
     assert.ok(Math.abs(T.sourceToSequenceTime(segments, location.time, location.clipId) - t) < 1e-9, `t=${t}`);
   }
 });
+
+test("mergeRanges sorts, merges overlaps and drops invalid ranges", () => {
+  assert.deepEqual(
+    T.mergeRanges([{ start: 8, end: 9 }, { start: 1, end: 3 }, { start: 2.5, end: 5 }, { start: 5, end: 6 }, { start: 7, end: 7 }, { start: NaN, end: 2 }]),
+    [{ start: 1, end: 6 }, { start: 8, end: 9 }]
+  );
+  assert.deepEqual(T.mergeRanges([]), []);
+});
+
+test("keepOnlyRanges keeps just the given moments, respects earlier cuts and leaves other clips alone", () => {
+  assert.deepEqual(T.keepOnlyRanges(segments, "A", [{ start: 3, end: 7 }, { start: 9, end: 12 }]), [
+    { clipId: "A", start: 3, end: 4 },
+    { clipId: "A", start: 6, end: 7 },
+    { clipId: "A", start: 9, end: 10 },
+    { clipId: "B", start: 2, end: 5 }
+  ]);
+  assert.deepEqual(T.keepOnlyRanges(segments, "A", [{ start: 4.2, end: 5.8 }]), [{ clipId: "B", start: 2, end: 5 }]);
+  assert.deepEqual(segments[0], { clipId: "A", start: 0, end: 4 });
+});

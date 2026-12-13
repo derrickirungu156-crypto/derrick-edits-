@@ -1311,4 +1311,25 @@
 }:root:root #overlay{touch-action:none}
 @media (max-width:760px){:root:root .tool-drawer{height:min(46dvh,460px)}
 :root:root .inline .button{flex:0 0 auto;white-space:nowrap}
-}
+}:root:root .ai-modes{display:flex;gap:4px;padding:3px;border:1px solid var(--line);border-radius:9px;background:var(--raised)}
+:root:root .ai-mode{flex:1;min-height:28px;padding:0 10px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted);font-size:11px;font-weight:700}
+:root:root .ai-mode:hover:not(.active){color:var(--text)}
+:root:root .ai-mode.active{border-color:var(--accent);color:var(--accent);background:transparent}
+:root:root .ai-mode:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+:root:root .short-list[hidden],:root:root .moment-section[hidden],:root:root .moment-tray[hidden],:root:root .ai-chips[hidden]{display:none}
+:root:root .moment-section{display:flex;flex-direction:column;gap:8px}
+:root:root .moment-tray{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 8px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--raised)}
+:root:root .moment-tray-count{font-size:11px;font-weight:700;color:var(--text)}
+:root:root .moment-tray-actions{display:flex;flex-wrap:wrap;gap:6px}
+:root:root .moment-tray-actions .button{min-height:26px;padding:0 8px;font-size:10px}
+:root:root .moment-list{display:grid;gap:7px}
+:root:root .moment-card.attached{border-color:var(--accent)}
+:root:root .moment-head{display:flex;gap:9px;align-items:flex-start}
+:root:root .moment-thumb{flex:0 0 72px;width:72px;aspect-ratio:16/9;overflow:hidden;border:1px solid var(--line);border-radius:6px;background:#0b0c0e}
+:root:root .moment-thumb img{display:block;width:100%;height:100%;object-fit:cover}
+:root:root .moment-info{min-width:0;flex:1}
+:root:root .moment-trim{display:grid;gap:4px;margin-top:8px}
+:root:root .moment-trim-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+:root:root .moment-trim-label{min-width:34px;color:var(--muted);font-size:9px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+:root:root .moment-trim .button{min-height:24px;padding:0 7px;font-size:9px}
+:root:root .moment-card .short-actions{flex-wrap:wrap}
