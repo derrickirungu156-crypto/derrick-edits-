@@ -158,7 +158,7 @@
         <section class="drawer-panel ai-editor" id="panel-ai" role="tabpanel" aria-labelledby="tab-ai" data-panel="ai" hidden>
           <div class="drawer-heading"><h2>AI editor</h2><span class="ai-conn" id="aiConn" data-state="off"><span class="ai-conn-dot" aria-hidden="true"></span><span id="aiConnText">No key yet</span></span></div>
           <p class="ai-lede" id="aiLede">Describe the Shorts you want. The editor finds the moments and lets you review each one before anything is cut.</p>
-          <div class="ai-modes" role="group" aria-label="What should the AI do?"><button type="button" class="ai-mode active" data-ai-mode="shorts" aria-pressed="true">Shorts</button><button type="button" class="ai-mode" data-ai-mode="moments" aria-pressed="false">Find moments</button></div>
+          <div class="ai-modes" role="group" aria-label="What should the AI do?"><button type="button" class="ai-mode active" data-ai-mode="shorts" aria-pressed="true">Shorts</button><button type="button" class="ai-mode" data-ai-mode="moments" aria-pressed="false">Find moments</button><button type="button" class="ai-mode" data-ai-mode="edit" aria-pressed="false">Edit</button></div>
           <details class="ai-connection" id="aiConnection">
             <summary><span>Connection</span><small id="aiConnSummary">Choose a provider and add a key</small></summary>
             <div class="ai-connection-body">
@@ -173,6 +173,9 @@
           <div class="ai-thread" id="aiThread" aria-live="polite">
             <div class="ai-msg ai-msg-system"><span class="ai-avatar" aria-hidden="true">✦</span><div class="ai-status-wrap"><div class="status" id="aiStatus" role="status">No video has been sent to AI.</div><div class="ai-progress" id="aiProgressRow" hidden><div class="ai-progress-head"><strong id="aiStage">Uploading to Google Gemini…</strong><span id="aiPct">0%</span></div><div class="ai-progress-track"><progress id="aiProgress" max="1" value="0" aria-labelledby="aiStage"></progress><button class="button" id="cancelAi" type="button">Cancel</button></div><div class="ai-progress-stats" id="aiStats" aria-live="off"></div></div><div class="ai-upload-error" id="aiUploadError" role="alert" hidden><span id="aiUploadErrorText"></span><button class="button primary" id="aiRetry" type="button">Retry Upload</button></div><button class="button subtle ai-forget" id="forgetUpload" type="button" hidden>Remove uploaded copy from Gemini</button></div></div>
             <div class="short-list" id="shortList"><div class="empty-list">Suggested clips appear here, each with a time range you can preview, use or render.</div></div>
+            <div class="edit-section" id="editSection" hidden>
+              <div class="edit-log" id="editLog" aria-live="polite"><div class="empty-list">Tell the AI what to change, e.g. “add the title ‘Day 1’ for the first 3 seconds”. It can add, change or delete on-screen text and captions. Only your instruction and a short list of existing text and moments are sent to the provider, never the video. One Undo reverts the whole command.</div></div>
+            </div>
             <div class="moment-section" id="momentSection" hidden>
               <div class="moment-tray" id="momentTray" hidden>
                 <span class="moment-tray-count" id="momentTrayCount">0 attached</span>
@@ -182,6 +185,12 @@
             </div>
           </div>
           <div class="ai-composer">
+            <div class="ai-chips" id="aiChipsEdit" role="group" aria-label="Edit command ideas" hidden>
+              <button type="button" class="ai-chip" data-prompt="Add the title “Day 1” in the centre for the first 3 seconds.">Add a title</button>
+              <button type="button" class="ai-chip" data-prompt="Add a bottom caption “Subscribe for more” for the last 5 seconds.">Caption at the end</button>
+              <button type="button" class="ai-chip" data-prompt="Add each moment's title as on-screen text over that moment.">Title each moment</button>
+              <button type="button" class="ai-chip" data-prompt="Caption the speech.">Caption the speech</button>
+            </div>
             <div class="ai-chips" id="aiChipsMoments" role="group" aria-label="Moment search ideas" hidden>
               <button type="button" class="ai-chip" data-prompt="People laughing or reacting.">Laughing or reacting</button>
               <button type="button" class="ai-chip" data-prompt="Someone speaking directly to the camera.">Speaking to camera</button>

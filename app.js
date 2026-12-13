@@ -1254,11 +1254,11 @@
       function updateAIAvailability(){try{updateGeminiUploadUI();}catch{}
         updateAiConn();
         const provider=$("#aiProvider").value,hasEndpoint=provider!=="openai-compatible"||Boolean($("#apiEndpoint").value.trim()),model=$("#modelId").value.trim()||$("#modelSelect").value;
-        const singleClip=state.clips.length===1;
+        const singleClip=state.aiMode==="edit"?state.loaded&&state.clips.length>0:state.clips.length===1;
         $("#generateShorts").disabled=!singleClip||!$("#apiKey").value.trim()||!model||!$("#prompt").value.trim()||!hasEndpoint||state.busy;
-        if(state.clips.length>1&&$("#aiStatus").textContent!=="AI suggestions work on one source clip at a time. Remove the other clips to analyze a video."){
+        if(state.clips.length>1&&state.aiMode!=="edit"&&$("#aiStatus").textContent!=="AI suggestions work on one source clip at a time. Remove the other clips to analyze a video."){
           setStatus($("#aiStatus"),"AI suggestions work on one source clip at a time. Remove the other clips to analyze a video.","");
-        }else if(state.clips.length<=1&&$("#aiStatus").textContent==="AI suggestions work on one source clip at a time. Remove the other clips to analyze a video.")setStatus($("#aiStatus"),state.file?"Ready for local clip suggestions.":"No video has been sent to AI.","");
+        }else if((state.clips.length<=1||state.aiMode==="edit")&&$("#aiStatus").textContent==="AI suggestions work on one source clip at a time. Remove the other clips to analyze a video.")setStatus($("#aiStatus"),state.file?"Ready for local clip suggestions.":"No video has been sent to AI.","");
       }
       $("#aiProvider").addEventListener("change",restoreProviderSettings);
       $("#apiEndpoint").addEventListener("input",()=>{if($("#aiProvider").value!=="openai-compatible")return;$("#apiKey").value="";$("#modelId").value="";resetModelOptions("Load models for this endpoint");updateAIAvailability();});
@@ -1498,6 +1498,7 @@
       $("#aiRetry").addEventListener("click",()=>{$("#aiUploadError").hidden=true;$("#generateShorts").click();});
       $("#forgetUpload").addEventListener("click",async()=>{const key=$("#apiKey").value.trim(),entry=state.file&&key?getCachedGeminiFile(state.file,key):null;if(!entry)return;try{await deleteRemoteFile(entry.name,key);}catch(error){if(!/not.?found|403|permission/i.test(error.message)){setStatus($("#aiStatus"),`Could not remove the uploaded copy: ${error.message}`,"error");return;}}dropCachedGeminiFile(state.file,key);updateGeminiUploadUI();setStatus($("#aiStatus"),"The uploaded copy was removed from your Gemini account.","success");});
       $("#generateShorts").addEventListener("click",async()=>{
+        if(state.aiMode==="edit"){runAiEdit();return;}
         const provider=$("#aiProvider").value,key=$("#apiKey").value.trim(),model=$("#modelId").value.trim()||$("#modelSelect").value,promptText=$("#prompt").value.trim();
         if(state.clips.length>1){setStatus($("#aiStatus"),"AI suggestions work on one source clip at a time. Remove the other clips to analyze a video.","error");return;}
         if(!state.file||!key||!model||!promptText){setStatus($("#aiStatus"),"Choose a video and model, enter your API key and prompt.","error");return;}
@@ -1614,21 +1615,26 @@
         $("#shortList").querySelectorAll("[data-render]").forEach((b)=>b.addEventListener("click",async()=>{const x=state.shorts[Number(b.dataset.render)],range=getSequenceRangeForSource(state.activeClipId,x.start,x.end);if(!range){setStatus($("#renderStatus"),"This suggestion no longer overlaps a piece in the edited timeline.","error");return;}try{await renderRange(range.start,range.end,x.title,{clipTitle:x.title});}catch(error){setStatus($("#renderStatus"),error.message,"error");}}));
       }
       /* ---- Find moments: search the video with the same AI connection, then preview, trim, caption and attach ---- */
-      const momentNudge=.5,momentMinLength=.3,momentThumbs=new Map(),aiPromptDraft={shorts:"",moments:""};let momentThumbRun=false;
+      const momentNudge=.5,momentMinLength=.3,momentThumbs=new Map(),aiPromptDraft={shorts:"",moments:"",edit:""};let momentThumbRun=false;
       function momentsMode(){return state.aiMode==="moments";}
       function aiIntro(promptText){return momentsMode()?`find the moments that match this search: ${promptText}`:`suggest short-form video clip ranges for this user request: ${promptText}`;}
       function aiTail(){return momentsMode()?'Each range is one moment, usually 2 to 30 seconds, starting just before it begins and ends just after it ends. List every distinct match in chronological order, at most 12. If nothing matches, return {"shorts":[]}.':"Keep clips suitable for a standalone short.";}
       function aiSuggestLine(){return momentsMode()?'Find every moment that matches the request and give each as its own range, usually 2 to 30 seconds, in chronological order, at most 12. If nothing matches, return {"shorts":[]}.':"Suggest standalone short-form ranges.";}
+      const aiModeText={
+        shorts:{lede:"Describe the Shorts you want. The editor finds the moments and lets you review each one before anything is cut.",placeholder:"Describe what to find, e.g. “Find energetic moments with a clear payoff.”",label:"How should the Shorts feel?",button:"✦ Generate Shorts"},
+        moments:{lede:"Search the video in plain words. Each match can be previewed, trimmed, captioned and attached to your timeline.",placeholder:"What are you looking for? e.g. “when the speaker shows the product”",label:"What moment should the AI find?",button:"✦ Find moments"},
+        edit:{lede:"Tell the AI what to change. It can add, change or delete on-screen text and captions on your command, and every command can be undone.",placeholder:"What should change? e.g. “add the title ‘Day 1’ for the first 3 seconds”",label:"What should the AI change?",button:"✦ Make the edit"}
+      };
       function setAiMode(mode){
-        const previous=state.aiMode,moments=mode==="moments";
+        const previous=state.aiMode,text=aiModeText[mode];
         aiPromptDraft[previous]=$("#prompt").value;state.aiMode=mode;
         document.querySelectorAll("[data-ai-mode]").forEach((button)=>{const on=button.dataset.aiMode===mode;button.classList.toggle("active",on);button.setAttribute("aria-pressed",String(on));});
-        $("#shortList").hidden=moments;$("#momentSection").hidden=!moments;$("#aiChipsShorts").hidden=moments;$("#aiChipsMoments").hidden=!moments;
-        $("#aiLede").textContent=moments?"Search the video in plain words. Each match can be previewed, trimmed, captioned and attached to your timeline.":"Describe the Shorts you want. The editor finds the moments and lets you review each one before anything is cut.";
-        $("#prompt").placeholder=moments?"What are you looking for? e.g. “when the speaker shows the product”":"Describe what to find, e.g. “Find energetic moments with a clear payoff.”";
-        const label=document.querySelector('label[for="prompt"]');if(label)label.textContent=moments?"What moment should the AI find?":"How should the Shorts feel?";
-        $("#generateShorts").textContent=moments?"✦ Find moments":"✦ Generate Shorts";
-        $("#prompt").value=aiPromptDraft[mode]||"";updateAIAvailability();if(moments)renderMoments();
+        $("#shortList").hidden=mode!=="shorts";$("#momentSection").hidden=mode!=="moments";$("#editSection").hidden=mode!=="edit";
+        $("#aiChipsShorts").hidden=mode!=="shorts";$("#aiChipsMoments").hidden=mode!=="moments";$("#aiChipsEdit").hidden=mode!=="edit";
+        $("#aiLede").textContent=text.lede;$("#prompt").placeholder=text.placeholder;
+        const label=document.querySelector('label[for="prompt"]');if(label)label.textContent=text.label;
+        $("#generateShorts").textContent=text.button;
+        $("#prompt").value=aiPromptDraft[mode]||"";updateAIAvailability();if(mode==="moments")renderMoments();
       }
       document.querySelectorAll("[data-ai-mode]").forEach((button)=>button.addEventListener("click",()=>{if(state.busy||button.dataset.aiMode===state.aiMode)return;setAiMode(button.dataset.aiMode);}));
       function getMoment(id){return state.moments.find((item)=>item.id===id);}
@@ -1729,6 +1735,111 @@
         else if(act==="end-")trimMoment(moment,"end",-momentNudge);else if(act==="end+")trimMoment(moment,"end",momentNudge);else if(act==="end=")trimMomentToPlayhead(moment,"end");
         else if(act==="play")playMoment(moment);else if(act==="use")useMomentRange(moment);else if(act==="caption")captionMoment(moment);else if(act==="attach")toggleMomentAttach(moment);
       });
+      /* ---- AI edit commands: the AI turns a typed command into a short list of allowed actions; the app checks and applies them ---- */
+      const editMaxActions=40,editTextMax=180,editMinLength=.5,editDefaultLength=3,editEnums={position:["auto","top","center","bottom"],size:["small","medium","large"],kind:["title","caption"]};
+      function editLogLine(kind,text){const row=document.createElement("div");row.className=`edit-log-line ${kind}`;row.textContent=text;return row;}
+      function parseEditJson(text){
+        const cleaned=String(text||"").replace(/```(?:json)?/gi,"").trim();let data=null;
+        try{data=JSON.parse(cleaned);}catch{const match=cleaned.match(/\{[\s\S]*\}/);if(match){try{data=JSON.parse(match[0]);}catch{}}}
+        if(!data||typeof data!=="object")throw new Error("The AI did not return a usable edit. Try rephrasing the command.");
+        return{actions:Array.isArray(data.actions)?data.actions:[],note:typeof data.note==="string"?data.note.slice(0,300):""};
+      }
+      function buildEditContext(){
+        const total=sequenceDuration(),described=state.texts.map((item,index)=>{const start=sourceToSequenceTime(item.start,item.clipId),end=sourceToSequenceTime(item.end,item.clipId);return{index,text:item.text,kind:item.kind,start:start===null?null:Number(start.toFixed(2)),end:end===null?null:Number(end.toFixed(2)),position:item.position,size:item.size};}).filter((item)=>item.start!==null);
+        const moments=state.moments.map((moment)=>({moment,range:getSequenceRangeForSource(state.activeClipId,moment.start,moment.end)})).filter((entry)=>entry.range).map(({moment,range})=>({title:moment.title,start:Number(range.start.toFixed(2)),end:Number(range.end.toFixed(2))}));
+        return{texts:state.texts.slice(),context:{timelineSeconds:Number(total.toFixed(2)),playheadSeconds:Number(getCurrentSequenceTime().toFixed(2)),existingText:described,moments}};
+      }
+      function editSystemPrompt(){
+        return'You turn a video editor user\'s command into edit actions. Reply with only JSON: {"actions":[...],"note":"one short sentence, only if part of the command cannot be done"}. '
+          +'Allowed actions, and nothing else: '
+          +'{"type":"add_text","text":"...","kind":"title"|"caption","start":seconds,"end":seconds,"position":"auto"|"top"|"center"|"bottom","size":"small"|"medium"|"large"}; '
+          +'{"type":"update_text","index":n,"text":"...","kind":"...","start":seconds,"end":seconds,"position":"...","size":"..."} (index from existingText; include only fields that change); '
+          +'{"type":"delete_text","index":n}; '
+          +'{"type":"auto_caption"} (transcribe the speech into timed captions). '
+          +'All times are seconds on the edited timeline, where 0 is the start and timelineSeconds is the end; "the end" means the last seconds before timelineSeconds, and "now" or "here" means playheadSeconds. '
+          +'Use "caption" for subtitles or lower-third captions and "title" for headlines and labels. The text must be what the user asked for, with no invented wording; you may only write wording yourself when the user asks you to (for example to use each moment\'s title). '
+          +'If the command asks for something outside these actions (cutting, colour, audio, effects), leave it out and say so in note. If the command is unclear, return no actions and explain in note.';
+      }
+      async function requestAiText(provider,endpoint,key,model,system,user,task){
+        if(provider==="gemini")return geminiGenerateText(model,key,task,[{text:`${system}\n\n${user}`}],{responseMimeType:"application/json",temperature:0});
+        if(provider==="anthropic"){
+          const data=await readApiResponse(await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:providerHeaders(provider,key),body:JSON.stringify({model,max_tokens:1500,system,messages:[{role:"user",content:user}]})}));
+          return(data.content||[]).filter((block)=>block.type==="text").map((block)=>block.text||"").join("\n");
+        }
+        const url=provider==="openai"?"https://api.openai.com/v1/chat/completions":`${endpoint}/chat/completions`,body={model,messages:[{role:"system",content:system},{role:"user",content:user}]};body[provider==="openai"?"max_completion_tokens":"max_tokens"]=1500;
+        const data=await readApiResponse(await fetch(url,{method:"POST",headers:providerHeaders(provider,key),body:JSON.stringify(body)})),message=data.choices&&data.choices[0]&&data.choices[0].message;
+        if(!message)throw new Error("The provider returned no chat-completion message.");
+        return typeof message.content==="string"?message.content:Array.isArray(message.content)?message.content.map((block)=>block.text||"").join("\n"):"";
+      }
+      function pickEnum(value,allowed,fallback){return allowed.includes(value)?value:fallback;}
+      function cleanEditText(value){return String(value==null?"":value).replace(/\s+/g," ").trim().slice(0,editTextMax);}
+      // Turn a timeline range into a source range inside the piece the start falls in; texts live on one clip.
+      function editRangeToSource(startSeconds,endSeconds){
+        const total=sequenceDuration();if(!Number.isFinite(startSeconds)||total<=0)return null;
+        const start=Math.max(0,Math.min(total-.05,startSeconds));let length=Number.isFinite(endSeconds)?endSeconds-start:editDefaultLength;if(!(length>=editMinLength))length=Math.max(editMinLength,Number.isFinite(endSeconds)?editMinLength:editDefaultLength);
+        let elapsed=0;
+        for(const segment of state.segments){const size=segment.end-segment.start;if(start<elapsed+size||segment===state.segments[state.segments.length-1]){const sourceStart=segment.start+Math.max(0,Math.min(size-.05,start-elapsed)),sourceEnd=Math.min(segment.end,sourceStart+length);if(sourceEnd-sourceStart<.2)return null;return{clipId:segment.clipId,start:sourceStart,end:sourceEnd};}elapsed+=size;}
+        return null;
+      }
+      function applyEditActions(actions,snapshotTexts){
+        const log=[],problems=[];let wantsCaption=false,firstStart=null,changed=false;
+        const list=actions.slice(0,editMaxActions);if(actions.length>editMaxActions)problems.push(`Only the first ${editMaxActions} actions were used.`);
+        const touch=()=>{if(!changed){saveEditHistory();changed=true;}};
+        const clock=(item)=>formatTimelineSeconds(sourceToSequenceTime(item.start,item.clipId)||0);
+        list.forEach((action)=>{
+          if(!action||typeof action!=="object")return;
+          if(action.type==="add_text"){
+            const text=cleanEditText(action.text);if(!text){problems.push("Skipped a text with no wording.");return;}
+            const range=editRangeToSource(Number(action.start),Number(action.end));if(!range){problems.push(`Skipped “${text}”: its time is outside the video.`);return;}
+            const kind=pickEnum(action.kind,editEnums.kind,"title");
+            touch();const item={id:createId(),clipId:range.clipId,text,kind,size:pickEnum(action.size,editEnums.size,$("#overlaySize").value),position:pickEnum(action.position,editEnums.position,$("#overlayPosition").value),start:range.start,end:range.end};
+            state.texts.push(item);const at=sourceToSequenceTime(item.start,item.clipId);if(firstStart===null||at<firstStart)firstStart=at;
+            log.push(`Added ${kind==="caption"?"caption":"text"} “${text}” at ${formatTimelineSeconds(at||0)} for ${formatTimelineSeconds(item.end-item.start)}`);
+          }else if(action.type==="update_text"||action.type==="delete_text"){
+            const item=snapshotTexts[Number(action.index)];if(!item||!state.texts.includes(item)){problems.push("Skipped a change to text that no longer exists.");return;}
+            if(action.type==="delete_text"){touch();state.texts=state.texts.filter((entry)=>entry!==item);log.push(`Deleted “${item.text}”`);return;}
+            const before=item.text;touch();
+            if(action.text!==undefined){const text=cleanEditText(action.text);if(text)item.text=text;}
+            item.kind=pickEnum(action.kind,editEnums.kind,item.kind);item.size=pickEnum(action.size,editEnums.size,item.size);item.position=pickEnum(action.position,editEnums.position,item.position);
+            if(action.start!==undefined||action.end!==undefined){
+              const currentStart=sourceToSequenceTime(item.start,item.clipId)||0,currentEnd=sourceToSequenceTime(item.end,item.clipId),startSeconds=action.start!==undefined?Number(action.start):currentStart,endSeconds=action.end!==undefined?Number(action.end):(currentEnd===null?startSeconds+(item.end-item.start):currentEnd),range=editRangeToSource(startSeconds,endSeconds);
+              if(range){item.clipId=range.clipId;item.start=range.start;item.end=range.end;}else problems.push(`Could not move “${before}”: the new time is outside the video.`);
+            }
+            log.push(`Updated “${before}”${item.text!==before?` → “${item.text}”`:""} · ${clock(item)}`);
+          }else if(action.type==="auto_caption")wantsCaption=true;
+          else problems.push(`Skipped an unsupported action${action.type?` (${String(action.type).slice(0,30)})`:""}.`);
+        });
+        if(changed){state.texts.sort((a,b)=>(sourceToSequenceTime(a.start,a.clipId)||0)-(sourceToSequenceTime(b.start,b.clipId)||0));renderTexts();renderTimeline();drawOverlay();if(firstStart!==null)seekSequenceTime(firstStart);}
+        return{log,problems,wantsCaption,changed};
+      }
+      async function runAiEdit(){
+        const provider=$("#aiProvider").value,key=$("#apiKey").value.trim(),model=$("#modelId").value.trim()||$("#modelSelect").value,command=$("#prompt").value.trim(),log=$("#editLog");
+        if(!state.loaded||!state.clips.length){setStatus($("#aiStatus"),"Load a video first.","error");return;}
+        if(!key||!model||!command){setStatus($("#aiStatus"),"Choose a model, enter your API key and type a command.","error");return;}
+        let endpoint="";if(provider==="openai-compatible"){try{endpoint=getCompatibleBaseUrl();}catch(error){setStatus($("#aiStatus"),error.message,"error");return;}}
+        if(state.busy||state.exporting)return;
+        const {texts,context}=buildEditContext(),task=state.aiTask=createAiTask();
+        state.busy=true;setAIRequestBusy(true);updateAIAvailability();
+        if(log.querySelector(".empty-list"))log.replaceChildren();
+        const you=editLogLine("you",command),working=editLogLine("working","Working on it…");log.append(you,working);
+        setStatus($("#aiStatus"),`Sending your command to ${providerNames[provider]}. No video is sent.`,"");
+        try{
+          const reply=await requestAiText(provider,endpoint,key,model,editSystemPrompt(),`User command: ${command}\n\nProject (JSON): ${JSON.stringify(context)}`,task);
+          if(!reply)throw new Error(`${providerNames[provider]} returned no answer. Try again or pick another model.`);
+          const plan=parseEditJson(reply),result=applyEditActions(plan.actions,texts);working.remove();
+          result.log.forEach((line)=>log.append(editLogLine("done",line)));
+          if(result.wantsCaption){
+            if(provider!=="gemini")log.append(editLogLine("warn","Captioning speech needs Google Gemini. Switch the AI provider to Gemini, or add the captions as text."));
+            else{log.append(editLogLine("done","Captioning the speech with Gemini. Progress shows in the Text tab."));setTimeout(()=>$("#autoCaption").click(),0);}
+          }
+          result.problems.forEach((line)=>log.append(editLogLine("warn",line)));
+          if(plan.note)log.append(editLogLine("note",plan.note));
+          if(!result.log.length&&!result.wantsCaption&&!result.problems.length&&!plan.note)log.append(editLogLine("note","Nothing to change. Try describing the text and when it should appear."));
+          const count=result.log.length;setStatus($("#aiStatus"),count?`${count} change${count===1?"":"s"} made. Undo reverts them all.`:"No changes were made.",count?"success":"");
+          if(result.changed)toast(`${count} change${count===1?"":"s"} made. Undo reverts them all.`);
+        }catch(error){working.remove();log.append(editLogLine("error",explainProviderError(error)));setStatus($("#aiStatus"),"The command could not be applied.","error");}
+        finally{state.aiTask=null;state.busy=false;setAIRequestBusy(false);updateAIAvailability();updateHistoryButtons();log.scrollTop=log.scrollHeight;}
+      }
       $("#clearSession").addEventListener("click",()=>{
         if(!confirm("Clear the current video, its edits and the autosaved copy on this device? Your saved API key will remain."))return;autosaveClear();
         stopClipPreview();stopExportPreview(true);state.cropOffsetX=0;video.style.transform="";
