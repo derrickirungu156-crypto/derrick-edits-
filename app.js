@@ -1621,9 +1621,9 @@
       function aiTail(){return momentsMode()?'Each range is one moment, usually 2 to 30 seconds, starting just before it begins and ends just after it ends. List every distinct match in chronological order, at most 12. If nothing matches, return {"shorts":[]}.':"Keep clips suitable for a standalone short.";}
       function aiSuggestLine(){return momentsMode()?'Find every moment that matches the request and give each as its own range, usually 2 to 30 seconds, in chronological order, at most 12. If nothing matches, return {"shorts":[]}.':"Suggest standalone short-form ranges.";}
       const aiModeText={
-        shorts:{lede:"Describe the Shorts you want. The editor finds the moments and lets you review each one before anything is cut.",placeholder:"Describe what to find, e.g. “Find energetic moments with a clear payoff.”",label:"How should the Shorts feel?",button:"✦ Generate Shorts"},
-        moments:{lede:"Search the video in plain words. Each match can be previewed, trimmed, captioned and attached to your timeline.",placeholder:"What are you looking for? e.g. “when the speaker shows the product”",label:"What moment should the AI find?",button:"✦ Find moments"},
-        edit:{lede:"Tell the AI what to change. It can add, change or delete on-screen text and captions on your command, and every command can be undone.",placeholder:"What should change? e.g. “add the title ‘Day 1’ for the first 3 seconds”",label:"What should the AI change?",button:"✦ Make the edit"}
+        shorts:{lede:"Describe the Shorts you want. The editor finds the moments and lets you review each one before anything is cut.",placeholder:"Describe your Shorts",label:"How should the Shorts feel?",button:"Generate"},
+        moments:{lede:"Search the video in plain words. Each match can be previewed, trimmed, captioned and attached to your timeline.",placeholder:"Search for a moment",label:"What moment should the AI find?",button:"Find"},
+        edit:{lede:"Tell the AI what to change. It can add, change or delete on-screen text and captions on your command, and every command can be undone.",placeholder:"Tell the AI what to change",label:"What should the AI change?",button:"Apply"}
       };
       function setAiMode(mode){
         const previous=state.aiMode,text=aiModeText[mode];
@@ -1634,7 +1634,7 @@
         $("#aiLede").textContent=text.lede;$("#prompt").placeholder=text.placeholder;
         const label=document.querySelector('label[for="prompt"]');if(label)label.textContent=text.label;
         $("#generateShorts").textContent=text.button;
-        $("#prompt").value=aiPromptDraft[mode]||"";updateAIAvailability();if(mode==="moments")renderMoments();
+        $("#prompt").value=aiPromptDraft[mode]||"";setIdeasOpen(false);fitPrompt();updateAIAvailability();if(mode==="moments")renderMoments();
       }
       document.querySelectorAll("[data-ai-mode]").forEach((button)=>button.addEventListener("click",()=>{if(state.busy||button.dataset.aiMode===state.aiMode)return;setAiMode(button.dataset.aiMode);}));
       function getMoment(id){return state.moments.find((item)=>item.id===id);}
@@ -1838,7 +1838,7 @@
           const count=result.log.length;setStatus($("#aiStatus"),count?`${count} change${count===1?"":"s"} made. Undo reverts them all.`:"No changes were made.",count?"success":"");
           if(result.changed)toast(`${count} change${count===1?"":"s"} made. Undo reverts them all.`);
         }catch(error){working.remove();log.append(editLogLine("error",explainProviderError(error)));setStatus($("#aiStatus"),"The command could not be applied.","error");}
-        finally{state.aiTask=null;state.busy=false;setAIRequestBusy(false);updateAIAvailability();updateHistoryButtons();log.scrollTop=log.scrollHeight;}
+        finally{state.aiTask=null;state.busy=false;setAIRequestBusy(false);updateAIAvailability();updateHistoryButtons();$("#aiScroll").scrollTop=$("#aiScroll").scrollHeight;}
       }
       $("#clearSession").addEventListener("click",()=>{
         if(!confirm("Clear the current video, its edits and the autosaved copy on this device? Your saved API key will remain."))return;autosaveClear();
@@ -2107,8 +2107,8 @@
       }
       document.querySelectorAll("[data-theme-choice]").forEach((b)=>b.addEventListener("click",()=>{writePref(THEME_KEY,b.dataset.themeChoice);applyTheme(b.dataset.themeChoice);}));
       document.querySelectorAll("[data-accent-choice]").forEach((b)=>b.addEventListener("click",()=>{writePref(ACCENT_KEY,b.dataset.accentChoice);applyAccent(b.dataset.accentChoice);}));
-      if(darkQuery)darkQuery.addEventListener("change",()=>{if(readPref(THEME_KEY,"system")==="system")applyTheme("system");});
-      applyTheme(readPref(THEME_KEY,"system"));applyAccent(readPref(ACCENT_KEY,"red"));
+      if(darkQuery)darkQuery.addEventListener("change",()=>{if(readPref(THEME_KEY,"dark")==="system")applyTheme("system");});
+      applyTheme(readPref(THEME_KEY,"dark"));applyAccent(readPref(ACCENT_KEY,"red"));
 
       function listSavedKeys(){
         const found=[];
@@ -2165,7 +2165,14 @@
       $("#openAiConnection").addEventListener("click",()=>{settingsPanel.hidden=true;settingsBtn.setAttribute("aria-expanded","false");$("#tab-ai").click();$("#aiConnection").open=true;$("#apiKey").focus();});
 
       /* ---------- AI editor composer ---------- */
-      document.querySelectorAll(".ai-chip").forEach((chip)=>chip.addEventListener("click",()=>{const box=$("#prompt");box.value=chip.dataset.prompt;box.dispatchEvent(new Event("input",{bubbles:true}));box.focus();}));
+      function fitPrompt(){const box=$("#prompt");box.style.height="auto";if(box.value&&box.scrollHeight)box.style.height=`${Math.min(box.scrollHeight,96)}px`;}
+      function setIdeasOpen(open){$("#aiIdeas").hidden=!open;$("#aiIdeasToggle").setAttribute("aria-expanded",String(open));}
+      $("#aiIdeasToggle").addEventListener("click",()=>setIdeasOpen($("#aiIdeas").hidden));
+      document.querySelector(".ai-composer").addEventListener("keydown",(event)=>{if(event.key==="Escape"&&!$("#aiIdeas").hidden){event.preventDefault();event.stopPropagation();setIdeasOpen(false);$("#aiIdeasToggle").focus();}});
+      document.addEventListener("pointerdown",(event)=>{if(!event.target.closest(".ai-composer"))setIdeasOpen(false);});
+      document.querySelectorAll(".ai-chip").forEach((chip)=>chip.addEventListener("click",()=>{const box=$("#prompt");box.value=chip.dataset.prompt;box.dispatchEvent(new Event("input",{bubbles:true}));setIdeasOpen(false);box.focus();}));
+      $("#prompt").addEventListener("input",fitPrompt);
+      $("#tab-ai").addEventListener("click",fitPrompt);
       $("#prompt").addEventListener("keydown",(event)=>{if((event.ctrlKey||event.metaKey)&&event.key==="Enter"){event.preventDefault();const go=$("#generateShorts");if(!go.disabled)go.click();}});
       if("serviceWorker" in navigator&&location.protocol!=="file:"){
         navigator.serviceWorker.register("./service-worker.js").catch((error)=>console.error("Offline app cache could not register.",error));
