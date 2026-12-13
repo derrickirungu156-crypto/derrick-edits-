@@ -195,6 +195,7 @@
                 <button type="button" class="ai-chip" data-prompt="Caption the speech.">Caption the speech</button>
               </div>
               <div class="ai-chips" id="aiChipsMoments" role="group" aria-label="Moment search ideas" hidden>
+                <button type="button" class="ai-chip" data-prompt="The best vlog moments that tell the story in order: talking to camera, reactions, action and scenery.">Vlog highlights</button>
                 <button type="button" class="ai-chip" data-prompt="People laughing or reacting.">Laughing or reacting</button>
                 <button type="button" class="ai-chip" data-prompt="Someone speaking directly to the camera.">Speaking to camera</button>
                 <button type="button" class="ai-chip" data-prompt="Every time the scene or location changes.">Scene changes</button>
@@ -208,6 +209,7 @@
               </div>
             </div>
             <label class="sr-only" for="prompt">How should the Shorts feel?</label>
+            <label class="ai-join" id="aiJoinRow" hidden><input type="checkbox" id="aiJoin" checked> Join into one video</label>
             <div class="ai-bar">
               <button type="button" class="ai-ideas-toggle" id="aiIdeasToggle" aria-expanded="false" aria-controls="aiIdeas" aria-label="Prompt ideas" title="Prompt ideas"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M8.500 14.500A6 6 0 1 1 15.500 14.500C14.500 15.300 14 16 14 18h-4c0-2-.500-2.700-1.500-3.500z"/></svg></button>
               <textarea id="prompt" rows="1" placeholder="Describe your Shorts"></textarea>

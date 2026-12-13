@@ -1543,11 +1543,11 @@
             text=await requestSampledFrameAnalysis(provider,endpoint,key,model,promptText,sampled);
             if(!text)throw new Error(`${providerNames[provider]} returned no clip suggestions.`);
           }
-          if(momentsMode()){const found=parseSuggestions(text,video.duration,true).sort((a,b)=>a.start-b.start).slice(0,12);state.moments=found.map((item)=>({...item,id:createId()}));renderMoments();setStatus($("#aiStatus"),found.length?`${found.length} moment${found.length===1?"":"s"} found. Preview, trim and attach the ones you want.`:"No moments matched that search. Try describing it differently.",found.length?"success":"");}else{state.shorts=parseSuggestions(text,video.duration);renderShorts();setStatus($("#aiStatus"),`${state.shorts.length} clip suggestion${state.shorts.length===1?"":"s"} ready. Review each range before rendering.`,"success");}
+          if(momentsMode()){const found=parseSuggestions(text,video.duration,true).sort((a,b)=>a.start-b.start).slice(0,30);state.moments=found.map((item)=>({...item,id:createId()}));renderMoments();setStatus($("#aiStatus"),found.length?`${found.length} moment${found.length===1?"":"s"} found. Preview, trim and attach the ones you want.`:"No moments matched that search. Try describing it differently.",found.length?"success":"");if(found.length&&$("#aiJoin").checked)joinMoments();}else{state.shorts=parseSuggestions(text,video.duration);renderShorts();setStatus($("#aiStatus"),`${state.shorts.length} clip suggestion${state.shorts.length===1?"":"s"} ready. Review each range before rendering.`,"success");}
         }catch(error){resultError=error;hideAiProgress();if(error&&error.name==="AbortError")setStatus($("#aiStatus"),"Cancelled. Nothing more was sent to Gemini.","");else if(provider==="gemini"&&stage==="upload"){setStatus($("#aiStatus"),"","");$("#aiUploadErrorText").textContent=`Upload failed: ${explainProviderError(error)}`;$("#aiUploadError").hidden=false;}else setStatus($("#aiStatus"),explainProviderError(error),"error");}
         finally{
           state.aiTask=null;hideAiProgress();updateGeminiUploadUI();
-          state.busy=false;setAIRequestBusy(false);updateAIAvailability();
+          state.busy=false;setAIRequestBusy(false);updateAIAvailability();updateShortFormatStatus();renderMoments();
         }
       });
       /* ---- Auto captions: Gemini transcribes the speech, the app adds timed captions ---- */
@@ -1618,8 +1618,8 @@
       const momentNudge=.5,momentMinLength=.3,momentThumbs=new Map(),aiPromptDraft={shorts:"",moments:"",edit:""};let momentThumbRun=false;
       function momentsMode(){return state.aiMode==="moments";}
       function aiIntro(promptText){return momentsMode()?`find the moments that match this search: ${promptText}`:`suggest short-form video clip ranges for this user request: ${promptText}`;}
-      function aiTail(){return momentsMode()?'Each range is one moment, usually 2 to 30 seconds, starting just before it begins and ends just after it ends. List every distinct match in chronological order, at most 12. If nothing matches, return {"shorts":[]}.':"Keep clips suitable for a standalone short.";}
-      function aiSuggestLine(){return momentsMode()?'Find every moment that matches the request and give each as its own range, usually 2 to 30 seconds, in chronological order, at most 12. If nothing matches, return {"shorts":[]}.':"Suggest standalone short-form ranges.";}
+      function aiTail(){return momentsMode()?'Each range is one moment, usually 2 to 30 seconds, starting just before it begins and ends just after it ends. List every distinct match in chronological order, at most 30. If nothing matches, return {"shorts":[]}.':"Keep clips suitable for a standalone short.";}
+      function aiSuggestLine(){return momentsMode()?'Find every moment that matches the request and give each as its own range, usually 2 to 30 seconds, in chronological order, at most 30. If nothing matches, return {"shorts":[]}.':"Suggest standalone short-form ranges.";}
       const aiModeText={
         shorts:{lede:"Describe the Shorts you want. The editor finds the moments and lets you review each one before anything is cut.",placeholder:"Describe your Shorts",label:"How should the Shorts feel?",button:"Generate"},
         moments:{lede:"Search the video in plain words. Each match can be previewed, trimmed, captioned and attached to your timeline.",placeholder:"Search for a moment",label:"What moment should the AI find?",button:"Find"},
@@ -1633,9 +1633,11 @@
         $("#aiChipsShorts").hidden=mode!=="shorts";$("#aiChipsMoments").hidden=mode!=="moments";$("#aiChipsEdit").hidden=mode!=="edit";
         $("#aiLede").textContent=text.lede;$("#prompt").placeholder=text.placeholder;
         const label=document.querySelector('label[for="prompt"]');if(label)label.textContent=text.label;
-        $("#generateShorts").textContent=text.button;
+        $("#aiJoinRow").hidden=mode!=="moments";updateFindLabel();
         $("#prompt").value=aiPromptDraft[mode]||"";setIdeasOpen(false);fitPrompt();updateAIAvailability();if(mode==="moments")renderMoments();
       }
+      function updateFindLabel(){$("#generateShorts").textContent=state.aiMode==="moments"&&$("#aiJoin").checked?"Make video":aiModeText[state.aiMode].button;}
+      $("#aiJoin").addEventListener("change",updateFindLabel);
       document.querySelectorAll("[data-ai-mode]").forEach((button)=>button.addEventListener("click",()=>{if(state.busy||button.dataset.aiMode===state.aiMode)return;setAiMode(button.dataset.aiMode);}));
       function getMoment(id){return state.moments.find((item)=>item.id===id);}
       function isMomentAttached(moment){return state.markers.some((marker)=>marker.momentId===moment.id);}
@@ -1728,6 +1730,17 @@
         stopClipPreview();saveEditHistory();state.segments=next;$("#inPoint").value="0";$("#outPoint").value=String(Number(total.toFixed(3)));
         renderTimeline();seekSequenceTime(0);toast(`Timeline now holds ${attached.length} moment${attached.length===1?"":"s"} · ${formatTimelineSeconds(total)}. Undo restores the full video.`);
       });
+      // Cut the timeline to every found moment, in order, as one undoable step. A new search right after a join starts from the uncut timeline again.
+      function joinMoments(){
+        const joined=state.joined,base=joined&&joined.after===JSON.stringify(state.segments)?joined.base:state.segments;
+        const next=TimelineMath.keepOnlyRanges(base,state.activeClipId,state.moments.map((moment)=>({start:moment.start,end:moment.end})));
+        if(!next.length){setStatus($("#aiStatus"),"Those moments are no longer on the timeline. Press Undo to get the full video back, then search again.","error");return;}
+        stopClipPreview();video.pause();saveEditHistory();state.joined={base:base.map((segment)=>({...segment})),after:JSON.stringify(next)};state.segments=next;
+        state.markers=state.markers.filter((marker)=>!marker.momentId);state.moments.filter(momentOnTimeline).forEach(attachMoment);sortMarkers();
+        const total=TimelineMath.sequenceDuration(next),count=state.moments.length;$("#inPoint").value="0";$("#outPoint").value=String(Number(total.toFixed(3)));
+        renderTimeline();renderMoments();seekSequenceTime(0);
+        setStatus($("#aiStatus"),`Made one video from ${count} moment${count===1?"":"s"} · ${formatTimelineSeconds(total)}. Press play to watch it, then Export. Undo brings back the full video.`,"success");
+      }
       $("#momentList").addEventListener("click",(event)=>{
         const button=event.target.closest("[data-act]"),card=button&&button.closest("[data-moment]"),moment=card&&getMoment(card.dataset.moment);if(!moment||state.busy)return;
         const act=button.dataset.act;
@@ -1838,7 +1851,7 @@
           const count=result.log.length;setStatus($("#aiStatus"),count?`${count} change${count===1?"":"s"} made. Undo reverts them all.`:"No changes were made.",count?"success":"");
           if(result.changed)toast(`${count} change${count===1?"":"s"} made. Undo reverts them all.`);
         }catch(error){working.remove();log.append(editLogLine("error",explainProviderError(error)));setStatus($("#aiStatus"),"The command could not be applied.","error");}
-        finally{state.aiTask=null;state.busy=false;setAIRequestBusy(false);updateAIAvailability();updateHistoryButtons();$("#aiScroll").scrollTop=$("#aiScroll").scrollHeight;}
+        finally{state.aiTask=null;state.busy=false;setAIRequestBusy(false);updateAIAvailability();updateShortFormatStatus();renderMoments();updateHistoryButtons();$("#aiScroll").scrollTop=$("#aiScroll").scrollHeight;}
       }
       $("#clearSession").addEventListener("click",()=>{
         if(!confirm("Clear the current video, its edits and the autosaved copy on this device? Your saved API key will remain."))return;autosaveClear();

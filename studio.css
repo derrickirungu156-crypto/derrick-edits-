@@ -1395,3 +1395,6 @@
 @media (max-width:760px),(max-height:500px) and (pointer:coarse){:root:root .tool-drawer .drawer-panel.ai-editor:not([hidden]){padding:46px 12px 8px}
 :root:root .drawer-panel.ai-editor .ai-composer{flex:none}
 }:root:root .restore-banner[hidden]{display:none}
+:root:root .ai-join{display:flex;align-items:center;gap:7px;padding:3px 7px 6px;font-size:11.5px;color:var(--muted);cursor:pointer}
+:root:root .ai-join[hidden]{display:none}
+:root:root .ai-join input{accent-color:var(--accent);margin:0}
