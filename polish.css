@@ -10,7 +10,7 @@ body{background:var(--bg);color:var(--text)}
 .button:hover:not(:disabled),select:hover:not(:disabled){border-color:var(--line-strong);background:var(--raised-hover)}
 .button:active:not(:disabled){transform:translateY(.5px)}
 .button.primary{background:var(--accent);border-color:transparent;color:var(--ink);box-shadow:0 0 0 1px transparent,0 6px 18px -8px var(--accent)}
-.button.primary:hover:not(:disabled){filter:brightness(1.08);box-shadow:0 6px 22px -6px var(--accent)}
+.button.primary:hover:not(:disabled){background:var(--accent);border-color:transparent;filter:brightness(1.08);box-shadow:0 6px 22px -6px var(--accent)}
 .button.subtle{background:transparent}
 .button.subtle:hover:not(:disabled){background:var(--raised)}
 .button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:none;box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--accent)}
@@ -360,3 +360,4 @@ input[type=text]:focus,input[type=number]:focus,textarea:focus,select:focus{bord
   .tool-drawer .drawer-panel.ai-editor:not([hidden]){padding:46px 12px 8px}
   .drawer-panel.ai-editor .ai-composer{flex:none}
 }
+.restore-banner[hidden]{display:none}
