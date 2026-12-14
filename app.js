@@ -2178,7 +2178,7 @@
       $("#openAiConnection").addEventListener("click",()=>{settingsPanel.hidden=true;settingsBtn.setAttribute("aria-expanded","false");$("#tab-ai").click();$("#aiConnection").open=true;$("#apiKey").focus();});
 
       /* ---------- AI editor composer ---------- */
-      function fitPrompt(){const box=$("#prompt");box.style.height="auto";if(box.value&&box.scrollHeight)box.style.height=`${Math.min(box.scrollHeight,96)}px`;}
+      function fitPrompt(){const box=$("#prompt");box.style.height="auto";if(box.value&&box.scrollHeight)box.style.height=`${Math.min(box.scrollHeight,180)}px`;}
       function setIdeasOpen(open){$("#aiIdeas").hidden=!open;$("#aiIdeasToggle").setAttribute("aria-expanded",String(open));}
       $("#aiIdeasToggle").addEventListener("click",()=>setIdeasOpen($("#aiIdeas").hidden));
       document.querySelector(".ai-composer").addEventListener("keydown",(event)=>{if(event.key==="Escape"&&!$("#aiIdeas").hidden){event.preventDefault();event.stopPropagation();setIdeasOpen(false);$("#aiIdeasToggle").focus();}});

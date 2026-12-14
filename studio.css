@@ -1398,3 +1398,15 @@
 :root:root .ai-join{display:flex;align-items:center;gap:7px;padding:3px 7px 6px;font-size:11.5px;color:var(--muted);cursor:pointer}
 :root:root .ai-join[hidden]{display:none}
 :root:root .ai-join input{accent-color:var(--accent);margin:0}
+:root:root .ai-composer{padding:6px;border-radius:14px}
+:root:root .ai-composer:focus-within{border-color:var(--accent)}
+:root:root .ai-bar{flex-wrap:wrap;align-items:center;row-gap:4px}
+:root:root .ai-composer textarea{order:-1;flex:1 0 100%;height:76px;min-height:76px;max-height:180px;padding:6px 8px;border:0;outline:0;box-shadow:none;background:transparent;font-size:13.5px;line-height:20px}
+:root:root .ai-composer textarea:focus,:root:root .ai-composer textarea:focus-visible{outline:0;box-shadow:none}
+:root:root .ai-composer textarea::placeholder{white-space:normal}
+:root:root .ai-send.button{margin-left:auto;min-height:34px;padding:0 18px;border-radius:9px}
+:root:root .ai-ideas-toggle{width:34px;height:34px}
+@media (pointer:coarse),(max-width:760px){:root:root .ai-composer textarea{height:60px;min-height:60px;max-height:100px;padding:8px;font-size:16px}
+:root:root .ai-ideas-toggle{width:40px;height:40px}
+:root:root .ai-send.button{min-height:40px}
+}
