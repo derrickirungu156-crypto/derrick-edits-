@@ -1276,7 +1276,7 @@
       async function readApiResponse(response){
         const body=await response.text();let data={},invalidJson=false;
         try{data=body?JSON.parse(body):{};}catch{invalidJson=true;}
-        if(!response.ok){const detail=data.error&&data.error.message||data.message||body;throw new Error(detail||`Provider request failed (${response.status}).`);}
+        if(!response.ok){const detail=data.error&&data.error.message||data.message||body;let where="";try{const u=new URL(response.url);where=` [${response.status} ${u.host}${u.pathname.replace(/^\/(v1beta\/)?/,"/").slice(0,70)}]`;}catch{}throw new Error(detail?(String(detail).length<40?detail+where:detail):`Provider request failed (${response.status}).${where}`);}
         if(invalidJson)throw new Error("The provider returned an invalid JSON response.");
         return data;
       }
