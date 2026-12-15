@@ -178,7 +178,8 @@ function buildExportPlan(options, probes, { encoder = "libx264", fontName = "Ari
   args.push("-filter_complex", f.join(";"), "-map", "[vout]", "-map", "[aout]", "-c:v", encoder);
   if (encoder === "libx264") args.push("-preset", "fast", "-profile:v", "high", "-crf", "18", "-maxrate", String(Math.round(bitrate * 1.5)), "-bufsize", String(bitrate * 2));
   else args.push(...hardwareArgs(encoder), "-b:v", String(bitrate), "-maxrate", String(Math.round(bitrate * 1.5)), "-bufsize", String(bitrate * 2));
-  args.push("-pix_fmt", "yuv420p", "-r", String(fps), "-force_key_frames", "expr:gte(t,n_forced*2)", "-c:a", "aac", "-b:a", String(audioBitrate), "-ar", "48000", "-movflags", "+faststart", "-t", sec(total));
+  // -bf 0: no B-frames, so the video has no negative timestamps and no start-offset edit list. Players such as Windows Media Player, CapCut and phone galleries can freeze or stutter at the very start of files that have them.
+  args.push("-bf", "0", "-pix_fmt", "yuv420p", "-r", String(fps), "-force_key_frames", "expr:gte(t,n_forced*2)", "-c:a", "aac", "-b:a", String(audioBitrate), "-ar", "48000", "-movflags", "+faststart", "-t", sec(total));
   return { args, total, width: W, height: H, assText, musicProbe };
 }
 
