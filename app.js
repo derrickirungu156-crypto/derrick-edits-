@@ -1509,7 +1509,8 @@
         if(!Number.isFinite(video.duration)||video.duration<=0){setStatus($("#aiStatus"),"The selected video's duration is unavailable for AI analysis.","error");return;}
         let endpoint="";if(provider==="openai-compatible"){try{endpoint=getCompatibleBaseUrl();}catch(error){setStatus($("#aiStatus"),error.message,"error");return;}}
         const sampleCount=Math.min(32,Math.max(1,Math.ceil(video.duration/5)));
-        const audioOnly=provider==="gemini"&&Boolean(nativePathFor(state.file));
+        // Audio-only upload is for very long videos (over an hour), where shrinking or uploading the picture is impractical; shorter videos are sent with the picture, exactly like the website.
+        const audioOnly=provider==="gemini"&&Boolean(nativePathFor(state.file))&&video.duration>3600;
         const confirmation=provider==="gemini"&&audioOnly
           ?"This extracts the audio on this computer into a small 32 kbps mono file (split into 60-minute parts for long videos) and uploads only that audio to Google Gemini for AI analysis, so Gemini hears the video but does not see the picture. Gemini keeps the uploaded audio for up to 48 hours; the app asks Google to delete it when the analysis finishes. Continue?"
           :provider==="gemini"
@@ -1522,6 +1523,7 @@
           let text="";
           let audioParts=null;
           if(provider==="gemini"&&audioOnly){
+            try{
             audioParts=await geminiAudioParts(state.file,key,task,video.duration);task.check();
             if(audioParts){
               stage="analyze";hideAiProgress();const found=[];
@@ -1534,6 +1536,11 @@
               }finally{await Promise.all(audioParts.map((part)=>deleteRemoteFile(part.remote.name,key).catch(()=>{})));}
               if(!found.length&&!momentsMode())throw new Error("Gemini returned no clip suggestions. Try a different model or prompt.");
               text=JSON.stringify({shorts:found});
+            }
+            }catch(audioError){
+              if(audioError&&audioError.name==="AbortError")throw audioError;
+              console.warn("Audio-only analysis failed; sending the video instead.",audioError);audioParts=null;text="";
+              setStatus($("#aiStatus"),`Audio-only analysis failed (${audioError.message||"unknown error"}). Sending the video instead…`,"");
             }
           }
           if(provider==="gemini"&&!audioParts){
